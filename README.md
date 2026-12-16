@@ -16,7 +16,7 @@ Ein schlankes, selbst gehostetes Echtzeit-Dashboard für Twitch-Streamer – kom
 
 ## Voraussetzungen
 
-* **PHP 8.1 oder höher** (getestet bis PHP 8.5) mit Erweiterungen `pdo_mysql`, `openssl`, `curl`, `fileinfo`
+* **PHP 8.5 mit Erweiterungen `pdo_mysql`, `openssl`, `curl`, `fileinfo`
 * **MySQL 8.0+ oder MariaDB 10.4+**
 * **Apache Webserver mit `mod_rewrite`** (Standard auf Plesk & klassischem Webhosting)
 * **HTTPS (SSL-Zertifikat)** – von Twitch zwingend für EventSub-Webhooks erforderlich
