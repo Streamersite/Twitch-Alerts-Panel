@@ -1,0 +1,89 @@
+<?php
+declare(strict_types=1);
+
+final class Settings
+{
+    private const ENCRYPTED_KEYS = [
+        'twitch_client_secret',
+        'twitch_user_token',
+        'twitch_refresh_token',
+        'smtp_pass',
+    ];
+
+    private static ?array $cache = null;
+
+    public static function all(bool $fresh = false): array
+    {
+        if (self::$cache !== null && !$fresh) {
+            return self::$cache;
+        }
+        $pdo = Database::getConnection();
+        $rows = $pdo->query('SELECT setting_key, setting_value FROM settings')->fetchAll();
+        $result = [];
+        foreach ($rows as $row) {
+            $key = (string) $row['setting_key'];
+            $val = (string) ($row['setting_value'] ?? '');
+            if (in_array($key, self::ENCRYPTED_KEYS, true)) {
+                $val = Crypto::decrypt($val);
+            }
+            $result[$key] = $val;
+        }
+        self::$cache = $result;
+        return $result;
+    }
+
+    public static function get(string $key, string $default = ''): string
+    {
+        $all = self::all();
+        return array_key_exists($key, $all) ? (string) $all[$key] : $default;
+    }
+
+    public static function set(string $key, string $value): void
+    {
+        $storeValue = in_array($key, self::ENCRYPTED_KEYS, true)
+            ? Crypto::encrypt($value)
+            : $value;
+
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare(
+            'INSERT INTO settings (setting_key, setting_value)
+             VALUES (:k, :v)
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
+        );
+        $stmt->execute([':k' => $key, ':v' => $storeValue]);
+
+        if (self::$cache !== null) {
+            self::$cache[$key] = $value;
+        }
+    }
+
+    public static function setMany(array $pairs): void
+    {
+        foreach ($pairs as $k => $v) {
+            self::set((string) $k, (string) $v);
+        }
+    }
+
+    /**
+     * Prüft, ob der Streambericht per E-Mail versendet werden soll & ausreichend konfiguriert ist.
+     */
+    public static function isEmailReportReady(): bool
+    {
+        if (self::get('report_mode', 'download') !== 'email') {
+            return false;
+        }
+        $method = self::get('mail_method', 'smtp');
+        if ($method === 'mail') {
+            return true;
+        }
+        return self::get('smtp_host') !== '' && self::get('smtp_user') !== '' && self::get('smtp_pass') !== '';
+    }
+
+    /**
+     * Gibt die Version des Logos für Cache-Busting zurück.
+     */
+    public static function logoVersion(): string
+    {
+        return self::get('logo_updated_at', '1');
+    }
+}

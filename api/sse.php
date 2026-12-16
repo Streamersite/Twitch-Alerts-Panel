@@ -1,0 +1,82 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/src/Bootstrap.php';
+
+if (!is_app_installed()) {
+    http_response_code(503);
+    exit;
+}
+
+$user = Auth::user();
+if ($user === null) {
+    http_response_code(401);
+    exit;
+}
+
+// Session sofort freigeben, damit andere Requests nicht blockiert werden!
+session_write_close();
+
+@ini_set('output_buffering', 'off');
+@ini_set('zlib.output_compression', '0');
+while (ob_get_level() > 0) {
+    @ob_end_flush();
+}
+
+header('Content-Type: text/event-stream; charset=utf-8');
+header('Cache-Control: no-cache, no-store, must-revalidate');
+header('Connection: keep-alive');
+header('X-Accel-Buffering: no');
+
+$lastId = isset($_GET['last_id']) ? (int) $_GET['last_id'] : 0;
+if ($lastId === 0 && !empty($_SERVER['HTTP_LAST_EVENT_ID'])) {
+    $lastId = (int) $_SERVER['HTTP_LAST_EVENT_ID'];
+}
+$knownResetCounter = (int) Settings::get('reset_counter', '0');
+
+echo "retry: 3000\n";
+echo "event: connected\n";
+echo 'data: ' . json_encode(['status' => 'online', 'time' => time()]) . "\n\n";
+flush();
+
+$startedAt = time();
+$maxRuntime = 25;
+
+while (!connection_aborted() && (time() - $startedAt) < $maxRuntime) {
+    try {
+        $freshSettings = Settings::all(true);
+        $currentReset = (int) ($freshSettings['reset_counter'] ?? 0);
+
+        if ($currentReset !== $knownResetCounter) {
+            $knownResetCounter = $currentReset;
+            $snap = EventRepository::getDashboardSnapshot();
+            $lastId = (int) $snap['last_id'];
+            echo "event: reset\n";
+            echo 'data: ' . json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
+            flush();
+        } else {
+            $newEvents = EventRepository::getEventsAfterId($lastId);
+            if (!empty($newEvents)) {
+                $record = (int) ($freshSettings['hype_train_record'] ?? 0);
+                foreach ($newEvents as $ev) {
+                    $lastId = (int) $ev['id'];
+                    $ev['hype_train_record'] = $record;
+                    echo "id: {$lastId}\n";
+                    echo "event: stream_event\n";
+                    echo 'data: ' . json_encode($ev, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n\n";
+                }
+                flush();
+            } else {
+                echo ": heartbeat\n\n";
+                flush();
+            }
+        }
+    } catch (Throwable $e) {
+        echo "event: error\n";
+        echo 'data: ' . json_encode(['message' => 'Verbindungsfehler']) . "\n\n";
+        flush();
+        break;
+    }
+
+    sleep(1);
+}

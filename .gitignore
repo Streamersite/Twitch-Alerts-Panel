@@ -1,0 +1,19 @@
+# Lokale Konfiguration mit Datenbank-Zugangsdaten & App-Key (NIEMALS committen!)
+config/config.php
+
+# Hochgeladene Logos (Platzhalter .gitkeep & Schutz-.htaccess bleiben erhalten)
+uploads/*
+!uploads/.gitkeep
+!uploads/.htaccess
+
+# Logs & temporäre Dateien
+*.log
+logs/
+tmp/
+
+# Betriebssystem & Editoren
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

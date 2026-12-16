@@ -1,0 +1,44 @@
+# ==============================================================================
+# Twitch Stream Dashboard - Apache Rewrite & Security Rules
+# Versteckt alle .php-Dateiendungen und schützt interne Verzeichnisse
+# ==============================================================================
+
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Interne Verzeichnisse und sensible Dateien komplett sperren
+    RewriteRule ^(config|src|database)(/.*)?$ - [F,L,NC]
+    RewriteRule (^|/)\.(git|env|htaccess) - [F,L]
+    RewriteRule \.(sql|log|md|example\.php)$ - [F,L,NC]
+
+    # Direkte GET-Aufrufe mit .php-Endung auf saubere URLs ohne .php umleiten
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+(.*/)?index\.php[\s?] [NC]
+    RewriteRule ^(.*/)?index\.php$ /%1 [R=301,L]
+
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s/+(.+?)\.php[\s?] [NC]
+    RewriteRule ^(.+)\.php$ /$1 [R=301,L]
+
+    # Spezielle Routen ohne Dateiendung
+    RewriteRule ^favicon/?$ logo.php?type=favicon [L,QSA]
+    RewriteRule ^logo/?$ logo.php [L,QSA]
+    RewriteRule ^twitch-auth/?$ twitch_auth.php [L,QSA]
+    RewriteRule ^api/sse/?$ api/sse.php [L,QSA]
+    RewriteRule ^api/action/?$ api/action.php [L,QSA]
+
+    # Allgemeine interne Umschreibung: /seite -> seite.php (wenn vorhanden)
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME}.php -f
+    RewriteRule ^(.+?)/?$ $1.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
