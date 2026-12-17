@@ -58,15 +58,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $port = max(1, (int) $form['db_port']);
                 $pdo = Database::createPdo($form['db_host'], $port, $form['db_name'], $form['db_user'], $dbPass);
 
-                // Schema automatisch anlegen
+                // Schema automatisch anlegen (SQL-Kommentarzeilen vorher sauber entfernen)
                 $schemaPath = APP_ROOT . '/database/schema.sql';
                 $sql = file_get_contents($schemaPath);
                 if ($sql === false) {
                     throw new RuntimeException('database/schema.sql konnte nicht gelesen werden.');
                 }
+                $sqlClean = preg_replace('/^\s*--.*$/m', '', $sql) ?? $sql;
                 $statements = array_filter(
-                    array_map('trim', explode(';', $sql)),
-                    static fn(string $s): bool => $s !== '' && !str_starts_with($s, '--')
+                    array_map('trim', explode(';', $sqlClean)),
+                    static fn(string $s): bool => $s !== ''
                 );
                 foreach ($statements as $stmtSql) {
                     $pdo->exec($stmtSql);
