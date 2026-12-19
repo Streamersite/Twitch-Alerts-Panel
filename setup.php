@@ -12,8 +12,6 @@ start_app_session();
 
 $errors = [];
 $form = [
-    'db_host'  => '127.0.0.1',
-    'db_port'  => '3306',
     'db_name'  => '',
     'db_user'  => '',
     'username' => '',
@@ -24,8 +22,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf($_POST['csrf_token'] ?? null)) {
         $errors[] = 'Ungültiges Sicherheits-Token. Bitte lade die Seite neu.';
     } else {
-        $form['db_host']  = trim((string) ($_POST['db_host'] ?? '127.0.0.1'));
-        $form['db_port']  = trim((string) ($_POST['db_port'] ?? '3306'));
         $form['db_name']  = trim((string) ($_POST['db_name'] ?? ''));
         $form['db_user']  = trim((string) ($_POST['db_user'] ?? ''));
         $dbPass           = (string) ($_POST['db_pass'] ?? '');
@@ -34,7 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $password         = (string) ($_POST['password'] ?? '');
         $passwordConfirm  = (string) ($_POST['password_confirm'] ?? '');
 
-        if ($form['db_host'] === '' || $form['db_name'] === '' || $form['db_user'] === '') {
+        if ($form['db_name'] === '' || $form['db_user'] === '') {
             $errors[] = 'Bitte fülle alle Datenbank-Pflichtfelder aus.';
         }
         if (mb_strlen($form['username']) < 3) {
@@ -55,8 +51,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (empty($errors)) {
             try {
-                $port = max(1, (int) $form['db_port']);
-                $pdo = Database::createPdo($form['db_host'], $port, $form['db_name'], $form['db_user'], $dbPass);
+                // Standard-Werte (127.0.0.1:3306, mit automatischem Fallback auf localhost)
+                $dbHost = '127.0.0.1';
+                $dbPort = 3306;
+                try {
+                    $pdo = Database::createPdo($dbHost, $dbPort, $form['db_name'], $form['db_user'], $dbPass);
+                } catch (PDOException $firstErr) {
+                    $dbHost = 'localhost';
+                    $pdo = Database::createPdo($dbHost, $dbPort, $form['db_name'], $form['db_user'], $dbPass);
+                }
 
                 // Schema automatisch anlegen (SQL-Kommentarzeilen vorher sauber entfernen)
                 $schemaPath = APP_ROOT . '/database/schema.sql';
@@ -85,8 +88,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     . "declare(strict_types=1);\n\n"
                     . "return " . var_export([
                         'db' => [
-                            'host'    => $form['db_host'],
-                            'port'    => $port,
+                            'host'    => $dbHost,
+                            'port'    => $dbPort,
                             'name'    => $form['db_name'],
                             'user'    => $form['db_user'],
                             'pass'    => $dbPass,
@@ -118,7 +121,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'sound_enabled'         => '1',
                     'hype_train_record'     => '0',
                     'report_mode'           => 'download',
-                    'mail_method'           => 'smtp',
                     'smtp_port'             => '587',
                     'smtp_encryption'       => 'tls',
                     'last_reset_at'         => date('Y-m-d H:i:s'),
@@ -170,16 +172,6 @@ Layout::renderHead('Erst-Setup | Twitch Stream Dashboard', 'dark', '1');
 
             <fieldset class="form-section">
                 <legend>1. Datenbank-Verbindung (MySQL / MariaDB)</legend>
-                <div class="form-grid-2">
-                    <div class="form-group">
-                        <label for="db_host">Datenbank-Host</label>
-                        <input type="text" id="db_host" name="db_host" value="<?= e($form['db_host']) ?>" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="db_port">Port</label>
-                        <input type="number" id="db_port" name="db_port" value="<?= e($form['db_port']) ?>" required>
-                    </div>
-                </div>
                 <div class="form-group">
                     <label for="db_name">Datenbankname</label>
                     <input type="text" id="db_name" name="db_name" value="<?= e($form['db_name']) ?>" placeholder="z. B. twitch_dashboard" required>
