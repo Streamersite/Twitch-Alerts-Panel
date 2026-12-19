@@ -57,35 +57,42 @@ switch ($action) {
         ]);
 
     case 'send_report':
-        if (!Settings::isEmailReportReady()) {
-            json_response([
-                'ok'      => false,
-                'message' => 'E-Mail-Versand ist nicht aktiv. Nutze den PDF-Download oder aktiviere SMTP im Benutzerkonto.',
-            ], 400);
-        }
         $channel = Settings::get('twitch_display_name') ?: Settings::get('twitch_username') ?: $user['username'];
         $snapshot = EventRepository::getDashboardSnapshot();
         $events = EventRepository::getReportEvents();
         $pdf = PdfReport::generate($channel, $snapshot, $events);
         $filename = 'stream-bericht-' . date('Y-m-d_Hi') . '.pdf';
 
-        $subject = 'Stream-Bericht für ' . $channel . ' (' . date('d.m.Y H:i') . ')';
-        $body = "Hallo {$user['username']},\n\n"
-            . "im Anhang findest du deinen aktuellen PDF-Streambericht für den Kanal {$channel}.\n"
-            . "Zeitraum seit: " . date('d.m.Y H:i', strtotime($snapshot['last_reset_at'])) . "\n"
-            . "Hype-Train-Rekord: Stufe {$snapshot['hype_train_record']}\n\n"
-            . "Viele Grüße\nDein Twitch Stream Dashboard";
-
-        $mailRes = SmtpMailer::sendWithSettings($user['email'], $subject, $body, $pdf, $filename);
+        $mailRes = SmtpMailer::sendStreamReport(
+            (string) $user['email'],
+            (string) $user['username'],
+            (string) $channel,
+            $snapshot,
+            $pdf,
+            $filename
+        );
         json_response($mailRes, $mailRes['ok'] ? 200 : 500);
 
     case 'test_email':
-        $subject = 'Test-E-Mail | Twitch Stream Dashboard';
-        $body = "Hallo {$user['username']},\n\n"
-            . "dein E-Mail-Versand für das Twitch Stream Dashboard funktioniert einwandfrei!\n"
-            . "Gesendet am: " . date('d.m.Y H:i:s');
-        $mailRes = SmtpMailer::sendWithSettings($user['email'], $subject, $body);
+        $mailRes = SmtpMailer::sendTestMail((string) $user['email'], (string) $user['username']);
         json_response($mailRes, $mailRes['ok'] ? 200 : 500);
+
+    case 'send_feedback':
+        $message = trim((string) ($input['message'] ?? ''));
+        if (mb_strlen($message) < 3) {
+            json_response(['ok' => false, 'message' => 'Bitte gib mindestens 3 Zeichen als Feedback ein.'], 400);
+        }
+        if (mb_strlen($message) > 4000) {
+            json_response(['ok' => false, 'message' => 'Dein Feedback darf maximal 4000 Zeichen lang sein.'], 400);
+        }
+
+        $senderName = Settings::get('twitch_display_name')
+            ?: Settings::get('twitch_username')
+            ?: (string) $user['username'];
+        $senderEmail = (string) $user['email'];
+
+        $fbRes = SmtpMailer::sendFeedback($senderName, $senderEmail, $message);
+        json_response($fbRes, $fbRes['ok'] ? 200 : 500);
 
     case 'register_eventsub':
         $reg = TwitchApi::registerEventSubWebhooks();
