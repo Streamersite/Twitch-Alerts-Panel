@@ -2,141 +2,136 @@
 declare(strict_types=1);
 
 /**
- * Abhängigkeitsfreier E-Mail-Versand (SMTP mit STARTTLS/SSL + PHP mail() Fallback).
- * Unterstützt UTF-8 Betreff/Text sowie binäre PDF-Anhänge.
+ * Abhängigkeitsfreier E-Mail-Versand:
+ *  - Eigener SMTP-Server (direkt per SSL/STARTTLS, falls vom Nutzer eingerichtet)
+ *  - streamersite.de Mailserver (über geschütztes HTTPS-Relay ohne Passwörter im Repo)
+ *  - Feedback-Versand direkt an github@streamersite.de über streamersite.de
  */
 final class SmtpMailer
 {
-    public static function sendWithSettings(
+    private const STREAMERSITE_RELAY_URL = 'https://streamersite.de/mail-relay/';
+
+    public static function sendStreamReport(
+        string $toEmail,
+        string $username,
+        string $channelName,
+        array $snapshot,
+        string $pdfBinary,
+        string $pdfFilename
+    ): array {
+        $since = date('d.m.Y H:i', strtotime((string) ($snapshot['last_reset_at'] ?? 'now')));
+        $record = (int) ($snapshot['hype_train_record'] ?? 0);
+
+        if (Settings::resolveMailProvider() === 'external') {
+            $subject = 'Stream-Bericht für ' . $channelName . ' (' . date('d.m.Y H:i') . ')';
+            $body = "Hallo {$username},\n\n"
+                . "im Anhang findest du deinen aktuellen PDF-Streambericht für den Kanal {$channelName}.\n"
+                . "Zeitraum seit: {$since}\n"
+                . "Bisheriger Hype-Train-Rekord: Stufe {$record}\n\n"
+                . "Viele Grüße\nDein Twitch Stream Dashboard";
+
+            return self::sendViaExternalSmtp($toEmail, $subject, $body, $pdfBinary, $pdfFilename);
+        }
+
+        return self::sendViaStreamersiteRelay([
+            'type'              => 'report',
+            'to_email'          => $toEmail,
+            'username'          => $username,
+            'channel_name'      => $channelName,
+            'since'             => $since,
+            'hype_train_record' => $record,
+            'pdf_filename'      => $pdfFilename,
+            'pdf_base64'        => base64_encode($pdfBinary),
+        ]);
+    }
+
+    public static function sendTestMail(string $toEmail, string $username): array
+    {
+        if (Settings::resolveMailProvider() === 'external') {
+            $subject = 'Test-E-Mail | Twitch Stream Dashboard';
+            $body = "Hallo {$username},\n\n"
+                . "dein E-Mail-Versand über deinen eigenen Mailserver funktioniert einwandfrei!\n"
+                . "Gesendet am: " . date('d.m.Y H:i:s');
+
+            return self::sendViaExternalSmtp($toEmail, $subject, $body, null, '');
+        }
+
+        return self::sendViaStreamersiteRelay([
+            'type'     => 'test',
+            'to_email' => $toEmail,
+            'username' => $username,
+        ]);
+    }
+
+    public static function sendFeedback(string $senderName, string $senderEmail, string $message): array
+    {
+        return self::sendViaStreamersiteRelay([
+            'type'         => 'feedback',
+            'sender_name'  => $senderName,
+            'sender_email' => $senderEmail,
+            'message'      => $message,
+        ]);
+    }
+
+    private static function sendViaStreamersiteRelay(array $payload): array
+    {
+        if (!function_exists('curl_init')) {
+            return ['ok' => false, 'message' => 'PHP cURL-Erweiterung ist auf diesem Server nicht aktiviert.'];
+        }
+
+        $ch = curl_init(self::STREAMERSITE_RELAY_URL);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_TIMEOUT        => 25,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+
+        $response = curl_exec($ch);
+        $error = curl_error($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($error !== '') {
+            return ['ok' => false, 'message' => 'Verbindung zum streamersite.de-Mailserver fehlgeschlagen: ' . $error];
+        }
+
+        $json = is_string($response) ? json_decode($response, true) : null;
+        if (is_array($json) && isset($json['ok'])) {
+            return [
+                'ok'      => (bool) $json['ok'],
+                'message' => (string) ($json['message'] ?? ($json['ok'] ? 'E-Mail erfolgreich versendet.' : 'Versand fehlgeschlagen.')),
+            ];
+        }
+
+        return [
+            'ok'      => false,
+            'message' => 'Unerwartete Antwort vom streamersite.de-Mailserver (HTTP ' . $status . ').',
+        ];
+    }
+
+    private static function sendViaExternalSmtp(
         string $toEmail,
         string $subject,
         string $bodyText,
-        ?string $pdfBinary = null,
-        string $pdfFilename = 'stream-bericht.pdf'
+        ?string $pdfBinary,
+        string $pdfFilename
     ): array {
-        $method = Settings::get('mail_method', 'smtp');
-        $fromName = Settings::get('smtp_from_name', 'Twitch Stream Dashboard');
-        $fromEmail = Settings::get('smtp_from_email');
+        $host      = trim(Settings::get('smtp_host'));
+        $port      = (int) Settings::get('smtp_port', '587');
+        $enc       = Settings::get('smtp_encryption', 'tls');
+        $user      = trim(Settings::get('smtp_user'));
+        $pass      = Settings::get('smtp_pass');
+        $fromName  = trim(Settings::get('smtp_from_name', 'Twitch Stream Dashboard')) ?: 'Twitch Stream Dashboard';
+        $fromEmail = trim(Settings::get('smtp_from_email'));
 
-        if ($method === 'mail') {
-            if ($fromEmail === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
-                $host = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'localhost');
-                $fromEmail = 'noreply@' . ($host ?: 'localhost.local');
-            }
-            return self::sendViaPhpMail($toEmail, $fromEmail, $fromName, $subject, $bodyText, $pdfBinary, $pdfFilename);
-        }
-
-        $host = trim(Settings::get('smtp_host'));
-        $port = (int) Settings::get('smtp_port', '587');
-        $enc  = Settings::get('smtp_encryption', 'tls');
-        $user = trim(Settings::get('smtp_user'));
-        $pass = Settings::get('smtp_pass');
-
-        if ($host === '' || $user === '' || $pass === '') {
-            return ['ok' => false, 'message' => 'SMTP-Zugangsdaten sind unvollständig.'];
-        }
         if ($fromEmail === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
             $fromEmail = filter_var($user, FILTER_VALIDATE_EMAIL) ? $user : $toEmail;
         }
 
-        return self::sendViaSmtp(
-            $host,
-            $port,
-            $enc,
-            $user,
-            $pass,
-            $fromEmail,
-            $fromName,
-            $toEmail,
-            $subject,
-            $bodyText,
-            $pdfBinary,
-            $pdfFilename
-        );
-    }
-
-    private static function buildMimeMessage(
-        string $fromEmail,
-        string $fromName,
-        string $toEmail,
-        string $subject,
-        string $bodyText,
-        ?string $pdfBinary,
-        string $pdfFilename
-    ): array {
-        $boundary = 'TSD_' . bin2hex(random_bytes(12));
-        $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
-        $encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
-
-        $headers = [
-            'Date: ' . date(DATE_RFC2822),
-            'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
-            'To: <' . $toEmail . '>',
-            'Subject: ' . $encodedSubject,
-            'MIME-Version: 1.0',
-        ];
-
-        if ($pdfBinary !== null) {
-            $headers[] = 'Content-Type: multipart/mixed; boundary="' . $boundary . '"';
-            $body  = "--{$boundary}\r\n";
-            $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
-            $body .= "Content-Transfer-Encoding: base64\r\n\r\n";
-            $body .= chunk_split(base64_encode($bodyText)) . "\r\n";
-            $body .= "--{$boundary}\r\n";
-            $body .= 'Content-Type: application/pdf; name="' . $pdfFilename . '"' . "\r\n";
-            $body .= "Content-Transfer-Encoding: base64\r\n";
-            $body .= 'Content-Disposition: attachment; filename="' . $pdfFilename . '"' . "\r\n\r\n";
-            $body .= chunk_split(base64_encode($pdfBinary)) . "\r\n";
-            $body .= "--{$boundary}--\r\n";
-        } else {
-            $headers[] = 'Content-Type: text/plain; charset=UTF-8';
-            $headers[] = 'Content-Transfer-Encoding: base64';
-            $body = chunk_split(base64_encode($bodyText));
-        }
-
-        return ['headers' => $headers, 'body' => $body, 'encodedSubject' => $encodedSubject];
-    }
-
-    private static function sendViaPhpMail(
-        string $toEmail,
-        string $fromEmail,
-        string $fromName,
-        string $subject,
-        string $bodyText,
-        ?string $pdfBinary,
-        string $pdfFilename
-    ): array {
-        $mime = self::buildMimeMessage($fromEmail, $fromName, $toEmail, $subject, $bodyText, $pdfBinary, $pdfFilename);
-        // To & Subject entfernt, da mail() diese als Parameter setzt
-        $mailHeaders = array_filter($mime['headers'], static function (string $h): bool {
-            return !str_starts_with($h, 'To:') && !str_starts_with($h, 'Subject:');
-        });
-
-        $ok = @mail($toEmail, $mime['encodedSubject'], $mime['body'], implode("\r\n", $mailHeaders));
-        if (!$ok) {
-            return [
-                'ok'      => false,
-                'message' => 'PHP mail() wurde vom Server abgelehnt. Bitte wechsle auf SMTP (z. B. Gmail, GMX oder Webspace-Postfach).',
-            ];
-        }
-        return ['ok' => true, 'message' => 'E-Mail erfolgreich über Server-Standard versendet.'];
-    }
-
-    private static function sendViaSmtp(
-        string $host,
-        int $port,
-        string $encryption,
-        string $username,
-        string $password,
-        string $fromEmail,
-        string $fromName,
-        string $toEmail,
-        string $subject,
-        string $bodyText,
-        ?string $pdfBinary,
-        string $pdfFilename
-    ): array {
-        $transport = ($encryption === 'ssl') ? 'ssl://' . $host : 'tcp://' . $host;
+        $transport = ($enc === 'ssl') ? 'ssl://' . $host : 'tcp://' . $host;
         $ctx = stream_context_create([
             'ssl' => [
                 'verify_peer'       => true,
@@ -157,9 +152,13 @@ final class SmtpMailer
             $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', $_SERVER['HTTP_HOST'] ?? 'localhost') ?: 'localhost';
             self::command($socket, "EHLO {$ehloHost}", [250]);
 
-            if ($encryption === 'tls') {
+            if ($enc === 'tls') {
                 self::command($socket, 'STARTTLS', [220]);
-                $cryptoOk = @stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT);
+                $cryptoOk = @stream_socket_enable_crypto(
+                    $socket,
+                    true,
+                    STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT
+                );
                 if (!$cryptoOk) {
                     throw new RuntimeException('STARTTLS-Verschlüsselung konnte nicht aufgebaut werden.');
                 }
@@ -167,23 +166,48 @@ final class SmtpMailer
             }
 
             self::command($socket, 'AUTH LOGIN', [334]);
-            self::command($socket, base64_encode($username), [334]);
-            self::command($socket, base64_encode($password), [235]);
+            self::command($socket, base64_encode($user), [334]);
+            self::command($socket, base64_encode($pass), [235]);
 
             self::command($socket, 'MAIL FROM:<' . $fromEmail . '>', [250]);
             self::command($socket, 'RCPT TO:<' . $toEmail . '>', [250, 251]);
             self::command($socket, 'DATA', [354]);
 
-            $mime = self::buildMimeMessage($fromEmail, $fromName, $toEmail, $subject, $bodyText, $pdfBinary, $pdfFilename);
-            $rawMessage = implode("\r\n", $mime['headers']) . "\r\n\r\n" . $mime['body'];
-            // Dot-Stuffing nach RFC 5321
+            $boundary = 'TSD_' . bin2hex(random_bytes(12));
+            $headers = [
+                'Date: ' . date(DATE_RFC2822),
+                'From: =?UTF-8?B?' . base64_encode($fromName) . '?= <' . $fromEmail . '>',
+                'To: <' . $toEmail . '>',
+                'Subject: =?UTF-8?B?' . base64_encode($subject) . '?=',
+                'MIME-Version: 1.0',
+            ];
+
+            if ($pdfBinary !== null) {
+                $headers[] = 'Content-Type: multipart/mixed; boundary="' . $boundary . '"';
+                $body  = "--{$boundary}\r\n";
+                $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+                $body .= "Content-Transfer-Encoding: base64\r\n\r\n";
+                $body .= chunk_split(base64_encode($bodyText)) . "\r\n";
+                $body .= "--{$boundary}\r\n";
+                $body .= 'Content-Type: application/pdf; name="' . $pdfFilename . '"' . "\r\n";
+                $body .= "Content-Transfer-Encoding: base64\r\n";
+                $body .= 'Content-Disposition: attachment; filename="' . $pdfFilename . '"' . "\r\n\r\n";
+                $body .= chunk_split(base64_encode($pdfBinary)) . "\r\n";
+                $body .= "--{$boundary}--\r\n";
+            } else {
+                $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+                $headers[] = 'Content-Transfer-Encoding: base64';
+                $body = chunk_split(base64_encode($bodyText));
+            }
+
+            $rawMessage = implode("\r\n", $headers) . "\r\n\r\n" . $body;
             $rawMessage = preg_replace('/^\./m', '..', $rawMessage);
             fwrite($socket, $rawMessage . "\r\n.\r\n");
             self::expect($socket, [250]);
 
             self::command($socket, 'QUIT', [221, 250]);
             fclose($socket);
-            return ['ok' => true, 'message' => 'E-Mail erfolgreich per SMTP versendet.'];
+            return ['ok' => true, 'message' => 'E-Mail erfolgreich über deinen eigenen Mailserver versendet.'];
         } catch (Throwable $e) {
             if (is_resource($socket)) {
                 @fclose($socket);
