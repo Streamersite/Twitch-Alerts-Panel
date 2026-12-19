@@ -35,17 +35,45 @@
         }, 4200);
     }
 
-    // Einheitlicher Standard-Hinweiston via Web Audio API
+    // Status-Badge Helfer (Verbindet / Online / Offline)
+    function updateStatusBadge(mode, label) {
+        const badge = document.getElementById('statusBadge');
+        const text = document.getElementById('statusText');
+        if (!badge || !text) return;
+        badge.classList.remove('status-connecting', 'status-online', 'status-offline');
+        badge.classList.add('status-' + mode);
+        text.textContent = label;
+    }
+
+    // Lautstärke initialisieren (0 - 100)
+    const volumeSlider = document.getElementById('volumeSlider');
+    const soundBtn = document.getElementById('soundToggleBtn');
+    const soundIcon = document.getElementById('soundIcon');
+    const soundLabel = document.getElementById('soundLabel');
+
+    let currentVolume = volumeSlider ? Number(volumeSlider.value) : 70;
+    const savedVol = localStorage.getItem('tsd_volume');
+    if (savedVol !== null && !Number.isNaN(Number(savedVol))) {
+        currentVolume = Math.max(0, Math.min(100, Number(savedVol)));
+        if (volumeSlider) {
+            volumeSlider.value = String(currentVolume);
+            volumeSlider.title = 'Lautstärke: ' + currentVolume + '%';
+        }
+    }
+
+    // Einheitlicher Standard-Hinweiston via Web Audio API mit anpassbarer Lautstärke
     let audioCtx = null;
     function playAlertChime() {
-        const btn = document.getElementById('soundToggleBtn');
-        if (btn && btn.dataset.enabled !== '1') return;
+        if (soundBtn && soundBtn.dataset.enabled !== '1') return;
+        if (currentVolume <= 0) return;
+
         try {
             const Ctx = window.AudioContext || window.webkitAudioContext;
             if (!Ctx) return;
             if (!audioCtx) audioCtx = new Ctx();
             if (audioCtx.state === 'suspended') audioCtx.resume();
 
+            const peakGain = Math.max(0.002, (currentVolume / 100) * 0.35);
             const now = audioCtx.currentTime;
             [587.33, 880.0].forEach(function (freq, idx) {
                 const osc = audioCtx.createOscillator();
@@ -53,7 +81,7 @@
                 osc.type = 'sine';
                 osc.frequency.setValueAtTime(freq, now + idx * 0.14);
                 gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-                gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.03);
+                gain.gain.exponentialRampToValueAtTime(peakGain, now + idx * 0.14 + 0.03);
                 gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
                 osc.connect(gain);
                 gain.connect(audioCtx.destination);
@@ -61,6 +89,20 @@
                 osc.stop(now + idx * 0.14 + 0.38);
             });
         } catch (e) {}
+    }
+
+    if (volumeSlider) {
+        volumeSlider.addEventListener('input', function () {
+            currentVolume = Math.max(0, Math.min(100, Number(volumeSlider.value)));
+            volumeSlider.title = 'Lautstärke: ' + currentVolume + '%';
+            localStorage.setItem('tsd_volume', String(currentVolume));
+        });
+        volumeSlider.addEventListener('change', function () {
+            postAction({ action: 'set_volume', volume: currentVolume }).catch(function () {});
+            if (currentVolume > 0 && soundBtn && soundBtn.dataset.enabled === '1') {
+                playAlertChime();
+            }
+        });
     }
 
     // Dark- / Light-Mode Toggle
@@ -78,9 +120,6 @@
     }
 
     // Ton-Toggle
-    const soundBtn = document.getElementById('soundToggleBtn');
-    const soundIcon = document.getElementById('soundIcon');
-    const soundLabel = document.getElementById('soundLabel');
     if (soundBtn) {
         soundBtn.addEventListener('click', function () {
             const nextEnabled = soundBtn.dataset.enabled !== '1';
@@ -184,7 +223,7 @@
         });
     }
 
-    // Popup: Feedback senden (Textfeld + Senden + "Danke für dein Feedback!" + Auto-Close nach 3s + Abbrechen)
+    // Popup: Feedback senden
     const openFeedbackModalBtn = document.getElementById('openFeedbackModalBtn');
     const feedbackMessageInput = document.getElementById('feedbackMessage');
     const feedbackFormWrap = document.getElementById('feedbackFormWrap');
@@ -283,6 +322,7 @@
         postAction: postAction,
         showToast: showToast,
         playAlertChime: playAlertChime,
+        updateStatusBadge: updateStatusBadge,
         openModal: openModal,
         closeModal: closeModal,
     };

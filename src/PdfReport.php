@@ -1,10 +1,6 @@
 <?php
 declare(strict_types=1);
 
-/**
- * Abhängigkeitsfreier PDF-Generator (PDF 1.4, A4, WinAnsiEncoding für deutsche Umlaute).
- * Erzeugt einen übersichtlichen Stream-Bericht für alle 7 Panels + Event-Verlauf.
- */
 final class PdfReport
 {
     private array $pages = [];
@@ -20,7 +16,6 @@ final class PdfReport
         $generated = date('d.m.Y H:i');
         $record = (int) ($snapshot['hype_train_record'] ?? 0);
 
-        // Header-Banner
         $pdf->drawRect(40, 748, 515, 62, [0.43, 0.25, 0.85]);
         $pdf->drawText(56, 785, 'TWITCH STREAM-BERICHT', 18, true, [1, 1, 1]);
         $pdf->drawText(56, 764, 'Kanal: ' . ($channelName ?: 'Mein Kanal') . '   |   Erstellt: ' . $generated, 10, false, [0.92, 0.90, 1]);
@@ -29,7 +24,6 @@ final class PdfReport
         $pdf->drawText(40, $pdf->y, 'Zeitraum seit letztem Reset: ' . date('d.m.Y H:i', strtotime($since)), 9.5, false, [0.35, 0.35, 0.40]);
         $pdf->y -= 24;
 
-        // Übersicht der 7 Panels
         $pdf->drawText(40, $pdf->y, 'Zusammenfassung der 7 Panels', 13, true, [0.12, 0.12, 0.18]);
         $pdf->y -= 10;
         $pdf->drawLine(40, $pdf->y, 555, $pdf->y, [0.82, 0.82, 0.88]);
@@ -37,13 +31,13 @@ final class PdfReport
 
         $p = $snapshot['panels'] ?? [];
         $summaryRows = [
-            ['Raids',         (string) ($p['raid']['count'] ?? 0) . ' Raids',          (string) ($p['raid']['total'] ?? 0) . ' Viewer gesamt'],
-            ['Bits',          (string) ($p['bits']['count'] ?? 0) . ' Cheers',         (string) ($p['bits']['total'] ?? 0) . ' Bits gesamt'],
+            ['Kanalpunkte',   (string) ($p['channelpoints']['count'] ?? 0) . ' Einlösungen', (string) ($p['channelpoints']['total'] ?? 0) . ' Punkte'],
             ['Follows',       (string) ($p['follow']['count'] ?? 0) . ' neue Follows', '-'],
             ['Subs',          (string) ($p['sub']['count'] ?? 0) . ' Events',          (string) ($p['sub']['total'] ?? 0) . ' Subs gesamt'],
+            ['Bits',          (string) ($p['bits']['count'] ?? 0) . ' Cheers',         (string) ($p['bits']['total'] ?? 0) . ' Bits gesamt'],
             ['Hype Train',    'Max. Stufe im Stream: ' . (int) ($p['hypetrain']['max_level'] ?? 0), 'Bisheriger Rekord: Stufe ' . $record],
+            ['Raids',         (string) ($p['raid']['count'] ?? 0) . ' Raids',          (string) ($p['raid']['total'] ?? 0) . ' Viewer gesamt'],
             ['Shoutouts',     (string) ($p['shoutout']['count'] ?? 0) . ' Shoutouts',  '-'],
-            ['Kanalpunkte',   (string) ($p['channelpoints']['count'] ?? 0) . ' Einlösungen', (string) ($p['channelpoints']['total'] ?? 0) . ' Punkte'],
         ];
 
         $pdf->drawRect(40, $pdf->y - 6, 515, 22, [0.94, 0.94, 0.97]);
@@ -72,13 +66,13 @@ final class PdfReport
             $pdf->drawText(40, $pdf->y, 'In diesem Stream-Zeitraum wurden noch keine echten Events aufgezeichnet.', 10, false, [0.45, 0.45, 0.50]);
         } else {
             $labels = [
-                'raid'          => 'Raid',
-                'bits'          => 'Bits',
+                'channelpoints' => 'Kanalpunkte',
                 'follow'        => 'Follow',
                 'sub'           => 'Sub',
+                'bits'          => 'Bits',
                 'hypetrain'     => 'Hype Train',
+                'raid'          => 'Raid',
                 'shoutout'      => 'Shoutout',
-                'channelpoints' => 'Kanalpunkte',
             ];
 
             $pdf->drawEventTableHeader();

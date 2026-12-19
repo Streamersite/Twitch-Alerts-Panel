@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Beispiel-Konfiguration für das Twitch Stream Dashboard.
  *
- * Diese Datei muss NICHT manuell bearbeitet werden.
+ * Diese Datei muss NICHT manuell kopiert werden.
  * Beim ersten Aufruf im Browser startet automatisch das Setup (/setup)
  * und erstellt config/config.php samt sicherem Verschlüsselungsschlüssel.
  */

@@ -7,19 +7,22 @@ $user = Auth::requireLogin();
 $snapshot = EventRepository::getDashboardSnapshot();
 $theme = Settings::get('theme_mode', 'dark');
 $logoVer = Settings::logoVersion();
-$twitchName = Settings::get('twitch_display_name') ?: Settings::get('twitch_username') ?: 'Twitch Dashboard';
+$twitchName = Settings::get('twitch_display_name') ?: Settings::get('twitch_username') ?: 'Stream Dashboard';
 
+// Exakte feste Anordnung:
+// 1. Reihe: Kanalpunkte, Follows, Subs, Bits (mit Scrollleiste)
+// 2. Reihe: Hypetrain, Raids, Shoutouts (max. 5 Einträge sichtbar, keine Scrollleiste)
 $panelDefs = [
-    'raid'          => ['title' => 'Raids',       'metricLabel' => 'Viewer',   'icon' => '&#9876;'],
-    'bits'          => ['title' => 'Bits',        'metricLabel' => 'Bits',     'icon' => '&#128142;'],
-    'follow'        => ['title' => 'Follows',     'metricLabel' => 'Follows',  'icon' => '&#10084;'],
-    'sub'           => ['title' => 'Subs',        'metricLabel' => 'Subs',     'icon' => '&#11088;'],
-    'hypetrain'     => ['title' => 'Hype Train',  'metricLabel' => 'Stufe',    'icon' => '&#128642;'],
-    'shoutout'      => ['title' => 'Shoutouts',   'metricLabel' => 'Shoutouts','icon' => '&#128227;'],
-    'channelpoints' => ['title' => 'Kanalpunkte', 'metricLabel' => 'Einlösungen','icon' => '&#127919;'],
+    'channelpoints' => ['title' => 'Kanalpunkte', 'icon' => '&#127919;', 'scrollable' => true,  'row' => 1],
+    'follow'        => ['title' => 'Follows',     'icon' => '&#10084;',  'scrollable' => true,  'row' => 1],
+    'sub'           => ['title' => 'Subs',        'icon' => '&#11088;',  'scrollable' => true,  'row' => 1],
+    'bits'          => ['title' => 'Bits',        'icon' => '&#128142;', 'scrollable' => true,  'row' => 1],
+    'hypetrain'     => ['title' => 'Hype Train',  'icon' => '&#128642;', 'scrollable' => false, 'row' => 2],
+    'raid'          => ['title' => 'Raids',       'icon' => '&#9876;',   'scrollable' => false, 'row' => 2],
+    'shoutout'      => ['title' => 'Shoutouts',   'icon' => '&#128227;', 'scrollable' => false, 'row' => 2],
 ];
 
-Layout::renderHead('Panels | ' . $twitchName, $theme, $logoVer);
+Layout::renderHead('Panels | ' . $twitchName, $theme, $logoVer, 'page-dashboard');
 Layout::renderNavbar('panels', $user);
 ?>
 
@@ -45,8 +48,10 @@ Layout::renderNavbar('panels', $user);
                 'hypetrain' => 'Stufe ' . (int) $pData['max_level'],
                 default     => (string) $pData['count'],
             };
+            $scrollClass = $def['scrollable'] ? 'panel-scrollable' : 'panel-fixed';
+            $rowClass = $def['row'] === 1 ? 'panel-row-1' : 'panel-row-2';
             ?>
-            <article class="panel-card panel-<?= e($key) ?>" data-panel="<?= e($key) ?>">
+            <article class="panel-card panel-<?= e($key) ?> <?= e($scrollClass) ?> <?= e($rowClass) ?>" data-panel="<?= e($key) ?>">
                 <header class="panel-header">
                     <div class="panel-title-wrap">
                         <span class="panel-icon" aria-hidden="true"><?= $def['icon'] ?></span>
@@ -66,8 +71,8 @@ Layout::renderNavbar('panels', $user);
                     <?php if (empty($pData['items'])): ?>
                         <li class="panel-empty">Noch keine Einträge in diesem Stream</li>
                     <?php else: ?>
-                        <?php foreach ($pData['items'] as $item): ?>
-                            <li class="event-item">
+                        <?php foreach ($pData['items'] as $idx => $item): ?>
+                            <li class="event-item<?= $idx === 0 ? ' is-latest' : '' ?>">
                                 <div class="event-main">
                                     <strong class="event-user"><?= e($item['username']) ?></strong>
                                     <?php if ($key === 'raid'): ?>
@@ -75,7 +80,7 @@ Layout::renderNavbar('panels', $user);
                                     <?php elseif ($key === 'bits'): ?>
                                         <span class="event-detail"><?= (int) $item['amount'] ?> Bits<?= !empty($item['detail']) ? ' · ' . e($item['detail']) : '' ?></span>
                                     <?php elseif ($key === 'hypetrain'): ?>
-                                        <span class="event-detail">Stufe <?= (int) $item['amount'] ?></span>
+                                        <span class="event-detail">Stufe <?= (int) $item['amount'] ?><?= !empty($item['detail']) ? ' · ' . e($item['detail']) : '' ?></span>
                                     <?php elseif ($key === 'channelpoints'): ?>
                                         <span class="event-detail"><?= e($item['detail'] ?: 'Prämie') ?> (<?= (int) $item['amount'] ?> Pkt.)</span>
                                     <?php elseif (!empty($item['detail'])): ?>

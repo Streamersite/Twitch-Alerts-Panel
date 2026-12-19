@@ -19,6 +19,13 @@ final class TwitchApi
             && Settings::get('twitch_username') !== '';
     }
 
+    public static function isConnected(): bool
+    {
+        return self::isConfigured()
+            && Settings::get('twitch_broadcaster_id') !== ''
+            && (Settings::get('twitch_user_token') !== '' || Settings::get('twitch_eventsub_status') === 'active');
+    }
+
     public static function getWebhookSecret(): string
     {
         $secret = Settings::get('twitch_webhook_secret');
@@ -64,12 +71,20 @@ final class TwitchApi
         return ['ok' => true, 'access_token' => (string) $res['json']['access_token']];
     }
 
-    public static function getAppAccessToken(): array
+    public static function getAppAccessToken(bool $forceRefresh = false): array
     {
         $clientId = Settings::get('twitch_client_id');
         $clientSecret = Settings::get('twitch_client_secret');
         if ($clientId === '' || $clientSecret === '') {
             return ['ok' => false, 'message' => 'Twitch Client-ID oder Client-Secret fehlt.'];
+        }
+
+        if (!$forceRefresh) {
+            $cachedToken = Settings::get('twitch_app_token');
+            $expiresAt = (int) Settings::get('twitch_app_token_expires', '0');
+            if ($cachedToken !== '' && $expiresAt > (time() + 120)) {
+                return ['ok' => true, 'access_token' => $cachedToken];
+            }
         }
 
         $res = self::httpRequest('POST', 'https://id.twitch.tv/oauth2/token', [
@@ -83,7 +98,14 @@ final class TwitchApi
             return ['ok' => false, 'message' => 'Twitch-Authentifizierung fehlgeschlagen: ' . $msg];
         }
 
-        return ['ok' => true, 'access_token' => (string) $res['json']['access_token']];
+        $token = (string) $res['json']['access_token'];
+        $ttl = max(300, (int) ($res['json']['expires_in'] ?? 3600));
+        Settings::setMany([
+            'twitch_app_token'         => $token,
+            'twitch_app_token_expires' => (string) (time() + $ttl),
+        ]);
+
+        return ['ok' => true, 'access_token' => $token];
     }
 
     public static function lookupBroadcaster(string $username, string $appToken): array
@@ -115,12 +137,82 @@ final class TwitchApi
     }
 
     /**
-     * Registriert alle EventSub-Webhooks für die 7 Panels.
-     * Voraussetzung: HTTPS-Callback-URL und vorherige Broadcaster-Autorisierung.
+     * Ermittelt den exakten Verbindungs- & Live-Status für die Navigationsleiste:
+     *  - 'connecting' ("Verbindet"): Keine Twitch-Daten hinterlegt oder noch nicht verbunden
+     *  - 'online'     ("Online"):    Mit Twitch verbunden UND Stream ist gerade live
+     *  - 'offline'    ("Offline"):   Mit Twitch verbunden UND Stream ist offline
+     */
+    public static function getStreamStatus(bool $forceRefresh = false): array
+    {
+        if (!self::isConnected()) {
+            return ['mode' => 'connecting', 'label' => 'Verbindet'];
+        }
+
+        $cachedState = Settings::get('twitch_stream_state');
+        $checkedAt   = (int) Settings::get('twitch_stream_checked_at', '0');
+
+        if (!$forceRefresh && in_array($cachedState, ['online', 'offline'], true) && (time() - $checkedAt) < 45) {
+            return [
+                'mode'  => $cachedState,
+                'label' => $cachedState === 'online' ? 'Online' : 'Offline',
+            ];
+        }
+
+        $tokenRes = self::getAppAccessToken();
+        if (!$tokenRes['ok']) {
+            return ['mode' => 'connecting', 'label' => 'Verbindet'];
+        }
+
+        $broadcasterId = Settings::get('twitch_broadcaster_id');
+        $clientId = Settings::get('twitch_client_id');
+        $url = 'https://api.twitch.tv/helix/streams?user_id=' . rawurlencode($broadcasterId);
+
+        $res = self::httpRequest('GET', $url, null, [
+            'Client-Id: ' . $clientId,
+            'Authorization: Bearer ' . $tokenRes['access_token'],
+        ]);
+
+        // Bei abgelaufenem Token einmalig frisch holen
+        if ($res['status'] === 401) {
+            $tokenRes = self::getAppAccessToken(true);
+            if ($tokenRes['ok']) {
+                $res = self::httpRequest('GET', $url, null, [
+                    'Client-Id: ' . $clientId,
+                    'Authorization: Bearer ' . $tokenRes['access_token'],
+                ]);
+            }
+        }
+
+        if (!$res['ok']) {
+            if (in_array($cachedState, ['online', 'offline'], true)) {
+                return [
+                    'mode'  => $cachedState,
+                    'label' => $cachedState === 'online' ? 'Online' : 'Offline',
+                ];
+            }
+            return ['mode' => 'connecting', 'label' => 'Verbindet'];
+        }
+
+        $isLive = !empty($res['json']['data']);
+        $state = $isLive ? 'online' : 'offline';
+        Settings::setMany([
+            'twitch_stream_state'      => $state,
+            'twitch_stream_checked_at' => (string) time(),
+        ]);
+
+        return [
+            'mode'  => $state,
+            'label' => $isLive ? 'Online' : 'Offline',
+        ];
+    }
+
+    /**
+     * Registriert alle EventSub-Webhooks für die 7 Panels + Stream Online/Offline.
+     * Hype Train nutzt Version 2 (Twitch hat Version 1 abgeschaltet).
      */
     public static function registerEventSubWebhooks(): array
     {
-        $tokenRes = self::getAppAccessToken();
+        $tokenRes = self::getAppAccessToken(true);
         if (!$tokenRes['ok']) {
             return $tokenRes;
         }
@@ -145,17 +237,19 @@ final class TwitchApi
         $secret = self::getWebhookSecret();
 
         $subscriptions = [
-            ['type' => 'channel.raid',                                    'version' => '1', 'condition' => ['to_broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.cheer',                                   'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.follow',                                  'version' => '2', 'condition' => ['broadcaster_user_id' => $broadcasterId, 'moderator_user_id' => $broadcasterId]],
-            ['type' => 'channel.subscribe',                               'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.subscription.gift',                       'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.subscription.message',                    'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.hype_train.begin',                        'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.hype_train.progress',                     'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.hype_train.end',                          'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
-            ['type' => 'channel.shoutout.create',                         'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId, 'moderator_user_id' => $broadcasterId]],
-            ['type' => 'channel.shoutout.receive',                        'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId, 'moderator_user_id' => $broadcasterId]],
+            ['type' => 'stream.online',                                       'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'stream.offline',                                      'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.raid',                                        'version' => '1', 'condition' => ['to_broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.cheer',                                       'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.follow',                                      'version' => '2', 'condition' => ['broadcaster_user_id' => $broadcasterId, 'moderator_user_id' => $broadcasterId]],
+            ['type' => 'channel.subscribe',                                   'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.subscription.gift',                           'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.subscription.message',                        'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.hype_train.begin',                            'version' => '2', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.hype_train.progress',                         'version' => '2', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.hype_train.end',                              'version' => '2', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
+            ['type' => 'channel.shoutout.create',                             'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId, 'moderator_user_id' => $broadcasterId]],
+            ['type' => 'channel.shoutout.receive',                            'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId, 'moderator_user_id' => $broadcasterId]],
             ['type' => 'channel.channel_points_custom_reward_redemption.add', 'version' => '1', 'condition' => ['broadcaster_user_id' => $broadcasterId]],
         ];
 
@@ -198,6 +292,7 @@ final class TwitchApi
 
         if (empty($errors)) {
             Settings::set('twitch_eventsub_status', 'active');
+            self::getStreamStatus(true);
             return [
                 'ok'      => true,
                 'message' => sprintf(
@@ -220,9 +315,6 @@ final class TwitchApi
         ];
     }
 
-    /**
-     * Verifiziert die eingehende Twitch EventSub HMAC-SHA256 Signatur.
-     */
     public static function verifyWebhookSignature(string $rawBody): bool
     {
         $msgId = $_SERVER['HTTP_TWITCH_EVENTSUB_MESSAGE_ID'] ?? '';
@@ -233,7 +325,6 @@ final class TwitchApi
             return false;
         }
 
-        // Replay-Schutz: Maximal 10 Minuten Zeitdifferenz
         $ts = strtotime($timestamp);
         if ($ts === false || abs(time() - $ts) > 600) {
             return false;

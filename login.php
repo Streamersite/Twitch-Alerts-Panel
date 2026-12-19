@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $theme = Settings::get('theme_mode', 'dark');
 $logoVer = Settings::logoVersion();
-$twitchName = Settings::get('twitch_display_name') ?: Settings::get('twitch_username') ?: 'Twitch Stream Dashboard';
+$twitchName = Settings::get('twitch_display_name') ?: Settings::get('twitch_username') ?: 'Stream Dashboard';
 
 Layout::renderHead('Login | ' . $twitchName, $theme, $logoVer);
 ?>

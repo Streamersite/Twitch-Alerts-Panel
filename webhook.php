@@ -24,7 +24,6 @@ if (!is_array($payload)) {
     exit('Invalid JSON');
 }
 
-// 1. Webhook-Verifizierung durch Twitch
 if ($msgType === 'webhook_callback_verification') {
     header('Content-Type: text/plain; charset=utf-8');
     http_response_code(200);
@@ -32,18 +31,30 @@ if ($msgType === 'webhook_callback_verification') {
     exit;
 }
 
-// 2. Widerruf akzeptieren
 if ($msgType === 'revocation') {
     http_response_code(204);
     exit;
 }
 
-// 3. Echte Event-Benachrichtigungen
 if ($msgType === 'notification') {
     $subType = (string) ($payload['subscription']['type'] ?? '');
     $ev = is_array($payload['event'] ?? null) ? $payload['event'] : [];
 
     switch ($subType) {
+        case 'stream.online':
+            Settings::setMany([
+                'twitch_stream_state'      => 'online',
+                'twitch_stream_checked_at' => (string) time(),
+            ]);
+            break;
+
+        case 'stream.offline':
+            Settings::setMany([
+                'twitch_stream_state'      => 'offline',
+                'twitch_stream_checked_at' => (string) time(),
+            ]);
+            break;
+
         case 'channel.raid':
             EventRepository::recordEvent(
                 'raid',
@@ -122,6 +133,12 @@ if ($msgType === 'notification') {
                 'channel.hype_train.end'      => 'Beendet',
                 default                       => 'Hype Train',
             };
+            $htType = (string) ($ev['type'] ?? '');
+            if ($htType === 'golden_kappa') {
+                $phase .= ' · Golden Kappa';
+            } elseif ($htType === 'treasure') {
+                $phase .= ' · Treasure';
+            }
             EventRepository::recordEvent(
                 'hypetrain',
                 'Hype Train',

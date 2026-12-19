@@ -39,6 +39,11 @@ switch ($action) {
         Settings::set('sound_enabled', $enabled);
         json_response(['ok' => true, 'enabled' => $enabled === '1']);
 
+    case 'set_volume':
+        $vol = max(0, min(100, (int) ($input['volume'] ?? 70)));
+        Settings::set('sound_volume', (string) $vol);
+        json_response(['ok' => true, 'volume' => $vol]);
+
     case 'test_alarm':
         $ev = EventRepository::createRandomTestAlarm();
         json_response([

@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/src/Bootstrap.php';
 
-// Setup dauerhaft sperren, sobald bereits ein Benutzer existiert
 if (is_app_installed()) {
     redirect_to('/');
 }
@@ -61,7 +60,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo = Database::createPdo($dbHost, $dbPort, $form['db_name'], $form['db_user'], $dbPass);
                 }
 
-                // Schema automatisch anlegen (SQL-Kommentarzeilen vorher sauber entfernen)
                 $schemaPath = APP_ROOT . '/database/schema.sql';
                 $sql = file_get_contents($schemaPath);
                 if ($sql === false) {
@@ -76,13 +74,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->exec($stmtSql);
                 }
 
-                // Sicherheitshalber prüfen, ob bereits Benutzer existieren
                 $existingCount = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
                 if ($existingCount > 0) {
                     throw new RuntimeException('In dieser Datenbank existiert bereits ein Benutzerkonto.');
                 }
 
-                // Sicheren App-Key erzeugen & config/config.php schreiben
                 $appKey = bin2hex(random_bytes(32));
                 $configExport = "<?php\n"
                     . "declare(strict_types=1);\n\n"
@@ -104,7 +100,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 @chmod(CONFIG_FILE, 0640);
 
-                // Ersten Benutzer anlegen
                 $insUser = $pdo->prepare(
                     'INSERT INTO users (username, email, password_hash) VALUES (:u, :e, :p)'
                 );
@@ -115,12 +110,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
                 $newUserId = (int) $pdo->lastInsertId();
 
-                // Standard-Einstellungen initialisieren
                 $defaults = [
                     'theme_mode'            => 'dark',
                     'sound_enabled'         => '1',
+                    'sound_volume'          => '70',
                     'hype_train_record'     => '0',
-                    'report_mode'           => 'download',
+                    'report_mode'           => 'streamersite',
                     'smtp_port'             => '587',
                     'smtp_encryption'       => 'tls',
                     'last_reset_at'         => date('Y-m-d H:i:s'),
@@ -137,7 +132,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $insSetting->execute([':k' => $k, ':v' => $v]);
                 }
 
-                // Direkt einloggen & ins Dashboard leiten
                 Auth::loginById($newUserId);
                 redirect_to('/');
             } catch (Throwable $e) {
@@ -147,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-Layout::renderHead('Erst-Setup | Twitch Stream Dashboard', 'dark', '1');
+Layout::renderHead('Erst-Setup | Stream Dashboard', 'dark', '1');
 ?>
 <main class="auth-wrapper">
     <div class="auth-card auth-card-wide">

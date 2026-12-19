@@ -16,13 +16,6 @@ final class Auth
         return $user ?: null;
     }
 
-    public static function primaryUser(): ?array
-    {
-        $pdo = Database::getConnection();
-        $user = $pdo->query('SELECT id, username, email FROM users ORDER BY id ASC LIMIT 1')->fetch();
-        return $user ?: null;
-    }
-
     public static function requireLogin(): array
     {
         require_installed();

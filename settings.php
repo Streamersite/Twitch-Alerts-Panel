@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if (TwitchApi::isConfigured()) {
-            $tokenRes = TwitchApi::getAppAccessToken();
+            $tokenRes = TwitchApi::getAppAccessToken(true);
             if ($tokenRes['ok']) {
                 $lookup = TwitchApi::lookupBroadcaster($twitchUser, $tokenRes['access_token']);
                 if ($lookup['ok']) {
@@ -64,11 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($section === 'email') {
-        $allowedModes = ['download', 'streamersite', 'external'];
-        $reportMode = in_array($_POST['report_mode'] ?? 'download', $allowedModes, true)
-            ? (string) $_POST['report_mode']
-            : 'download';
-
+        $reportMode = ($_POST['report_mode'] ?? 'streamersite') === 'external' ? 'external' : 'streamersite';
         $smtpEnc = in_array($_POST['smtp_encryption'] ?? 'tls', ['tls', 'ssl', 'none'], true)
             ? (string) $_POST['smtp_encryption']
             : 'tls';
@@ -80,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'smtp_encryption' => $smtpEnc,
             'smtp_user'       => trim((string) ($_POST['smtp_user'] ?? '')),
             'smtp_from_email' => trim((string) ($_POST['smtp_from_email'] ?? '')),
-            'smtp_from_name'  => trim((string) ($_POST['smtp_from_name'] ?? 'Twitch Stream Dashboard')),
+            'smtp_from_name'  => trim((string) ($_POST['smtp_from_name'] ?? 'Stream Dashboard')),
         ]);
 
         $smtpPass = (string) ($_POST['smtp_pass'] ?? '');
@@ -88,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Settings::set('smtp_pass', $smtpPass);
         }
 
-        $_SESSION['flash_success'] = 'PDF- & E-Mail-Versandeinstellungen wurden gespeichert.';
+        $_SESSION['flash_success'] = 'PDF Streambericht Emaileinstellungen wurden gespeichert.';
         redirect_to('/settings');
     }
 
@@ -123,6 +119,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_to('/settings');
         }
 
+        // Ordner uploads/ automatisch anlegen bzw. Schreibrechte prüfen
+        if (!is_dir(UPLOADS_DIR)) {
+            @mkdir(UPLOADS_DIR, 0775, true);
+        }
+        if (!is_dir(UPLOADS_DIR)) {
+            $_SESSION['flash_error'] = 'Der Ordner uploads/ existiert nicht und konnte nicht automatisch erstellt werden. Bitte lege ihn in Plesk an und gib ihm Schreibrechte (CHMOD 775).';
+            redirect_to('/settings');
+        }
+        if (!is_writable(UPLOADS_DIR)) {
+            @chmod(UPLOADS_DIR, 0775);
+        }
+        if (!is_writable(UPLOADS_DIR)) {
+            $_SESSION['flash_error'] = 'Der Ordner uploads/ hat keine Schreibrechte für PHP. Bitte setze in Plesk für uploads/ CHMOD 775 (oder PHP-FPM aktivieren).';
+            redirect_to('/settings');
+        }
+
         $oldFile = Settings::get('custom_logo_file');
         if ($oldFile !== '' && is_file(UPLOADS_DIR . '/' . basename($oldFile))) {
             @unlink(UPLOADS_DIR . '/' . basename($oldFile));
@@ -132,10 +144,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newName = 'custom_logo.' . $ext;
         $target = UPLOADS_DIR . '/' . $newName;
 
-        if (!move_uploaded_file($file['tmp_name'], $target)) {
-            $_SESSION['flash_error'] = 'Logo konnte nicht im Ordner uploads/ gespeichert werden (Schreibrechte prüfen).';
+        $saved = @move_uploaded_file($file['tmp_name'], $target);
+        if (!$saved) {
+            $saved = @copy($file['tmp_name'], $target);
+        }
+        if (!$saved) {
+            $_SESSION['flash_error'] = 'Logo konnte nicht in uploads/ geschrieben werden. Bitte prüfe Besitzer & Schreibrechte von uploads/ in Plesk.';
             redirect_to('/settings');
         }
+        @chmod($target, 0644);
 
         Settings::setMany([
             'custom_logo_file' => $newName,
@@ -163,18 +180,15 @@ $s = Settings::all(true);
 $theme = $s['theme_mode'] ?? 'dark';
 $logoVer = Settings::logoVersion();
 $hasCustomLogo = !empty($s['custom_logo_file']) && is_file(UPLOADS_DIR . '/' . basename($s['custom_logo_file']));
-$webhookUrl = app_full_url('/webhook');
 $oauthRedirectUrl = app_full_url('/twitch-auth');
 $oauthState = bin2hex(random_bytes(16));
 $_SESSION['twitch_oauth_state'] = $oauthState;
 $authorizeUrl = TwitchApi::isConfigured() ? TwitchApi::buildAuthorizeUrl($oauthState) : '';
 
-$reportMode = $s['report_mode'] ?? 'download';
-if ($reportMode === 'email') {
-    $reportMode = 'external';
-}
+// Nur noch "streamersite" (Per E-Mail) oder "external" (Eigener Mailserver)
+$reportMode = ($s['report_mode'] ?? 'streamersite') === 'external' ? 'external' : 'streamersite';
 
-Layout::renderHead('Benutzerkonto | Twitch Stream Dashboard', $theme, $logoVer);
+Layout::renderHead('Benutzerkonto | Stream Dashboard', $theme, $logoVer);
 Layout::renderNavbar('settings', $user);
 ?>
 
@@ -268,13 +282,6 @@ Layout::renderNavbar('settings', $user);
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm" data-copy="#oauthUrlCode">Kopieren</button>
                     </div>
-                    <div class="copy-row">
-                        <div>
-                            <strong>EventSub Webhook-URL (automatisch verwendet):</strong>
-                            <code id="webhookUrlCode"><?= e($webhookUrl) ?></code>
-                        </div>
-                        <button type="button" class="btn btn-secondary btn-sm" data-copy="#webhookUrlCode">Kopieren</button>
-                    </div>
                 </div>
 
                 <div class="form-actions form-actions-wrap">
@@ -287,48 +294,40 @@ Layout::renderNavbar('settings', $user);
             </form>
         </section>
 
-        <!-- 3. PDF-Streambericht & E-Mail-Versand (Reihenfolge: a) Download, b) Per E-Mail, c) Eigener Mailserver) -->
+        <!-- 3. PDF Streambericht Emaileinstellungen -->
         <section class="settings-card">
             <div class="settings-card-header">
-                <h2>3. PDF-Streambericht &amp; E-Mail-Versand</h2>
+                <h2>3. PDF Streambericht Emaileinstellungen</h2>
             </div>
 
             <form method="post" action="<?= e(app_url('/settings')) ?>" class="stack-form" id="emailSettingsForm">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="section" value="email">
 
-                <div class="mode-toggle-group mode-toggle-group-3" role="radiogroup" aria-label="Versandart für den PDF-Streambericht">
-                    <label class="mode-option <?= $reportMode === 'download' ? 'selected' : '' ?>">
-                        <input type="radio" name="report_mode" value="download" <?= $reportMode === 'download' ? 'checked' : '' ?>>
-                        <span>
-                            <strong>a) Download</strong>
-                            <small>Direkter PDF-Download im Browser.</small>
-                        </span>
-                    </label>
-
+                <div class="mode-toggle-group" role="radiogroup" aria-label="PDF Streambericht Emaileinstellungen">
                     <label class="mode-option <?= $reportMode === 'streamersite' ? 'selected' : '' ?>">
                         <input type="radio" name="report_mode" value="streamersite" <?= $reportMode === 'streamersite' ? 'checked' : '' ?>>
                         <span>
-                            <strong>b) Per E-Mail</strong>
-                            <small>Absender: <strong>notification@streamersite.de</strong></small>
+                            <strong>Per E-Mail</strong>
+                            <small>Absender ist <strong>notification@streamersite.de</strong></small>
                         </span>
                     </label>
 
                     <label class="mode-option <?= $reportMode === 'external' ? 'selected' : '' ?>">
                         <input type="radio" name="report_mode" value="external" <?= $reportMode === 'external' ? 'checked' : '' ?>>
                         <span>
-                            <strong>c) Eigener Mailserver</strong>
+                            <strong>Eigener Mailserver</strong>
                             <small>Versand über deinen eigenen SMTP-Server an <strong><?= e($user['email']) ?></strong>.</small>
                         </span>
                     </label>
                 </div>
 
-                <!-- Nur bei Option b) sichtbar -->
+                <!-- Nur bei "Per E-Mail" sichtbar -->
                 <div id="streamersiteInfoWrap" class="info-box" <?= $reportMode === 'streamersite' ? '' : 'hidden' ?>>
                     <span>Der Streambericht wird an <strong><?= e($user['email']) ?></strong> gesendet. Absender ist <strong>notification@streamersite.de</strong>.</span>
                 </div>
 
-                <!-- Nur bei Option c) sichtbar -->
+                <!-- Nur bei "Eigener Mailserver" sichtbar -->
                 <div id="externalSmtpWrap" class="collapsible-box" <?= $reportMode === 'external' ? '' : 'hidden' ?>>
                     <div class="form-grid-3">
                         <div class="form-group">
@@ -337,7 +336,7 @@ Layout::renderNavbar('settings', $user);
                         </div>
                         <div class="form-group">
                             <label for="smtp_port">Port</label>
-                            <input type="number" id="smtp_port" name="smtp_port" value="<?= e($s['smtp_port'] ?? '587') ?>" placeholder="587">
+                            <input type="number" id="smtp_port" name="smtp_port" class="no-spinner" inputmode="numeric" value="<?= e($s['smtp_port'] ?? '587') ?>" placeholder="587">
                         </div>
                         <div class="form-group">
                             <label for="smtp_encryption">Verschlüsselung</label>
@@ -369,14 +368,14 @@ Layout::renderNavbar('settings', $user);
                         </div>
                         <div class="form-group">
                             <label for="smtp_from_name">Absender-Name</label>
-                            <input type="text" id="smtp_from_name" name="smtp_from_name" value="<?= e($s['smtp_from_name'] ?? 'Twitch Stream Dashboard') ?>">
+                            <input type="text" id="smtp_from_name" name="smtp_from_name" value="<?= e($s['smtp_from_name'] ?? 'Stream Dashboard') ?>">
                         </div>
                     </div>
                 </div>
 
                 <div class="form-actions form-actions-wrap">
-                    <button type="submit" class="btn btn-primary">Versand-Einstellungen speichern</button>
-                    <button type="button" id="sendTestEmailBtn" class="btn btn-secondary" <?= ($reportMode === 'streamersite' || $reportMode === 'external') ? '' : 'hidden' ?>>
+                    <button type="submit" class="btn btn-primary">E-Mail-Einstellungen speichern</button>
+                    <button type="button" id="sendTestEmailBtn" class="btn btn-secondary">
                         Test-E-Mail an <?= e($user['email']) ?> senden
                     </button>
                 </div>
@@ -394,7 +393,7 @@ Layout::renderNavbar('settings', $user);
 
                 <div class="form-group form-group-narrow">
                     <label for="hype_train_record">Höchste erreichte Stufe</label>
-                    <input type="number" id="hype_train_record" name="hype_train_record" min="0" max="999" value="<?= (int) ($s['hype_train_record'] ?? 0) ?>" required>
+                    <input type="number" id="hype_train_record" name="hype_train_record" class="no-spinner" inputmode="numeric" min="0" max="999" value="<?= (int) ($s['hype_train_record'] ?? 0) ?>" required>
                     <small class="form-hint">Nur die Stufe angeben. Sobald in einem Stream eine höhere Stufe erreicht wird, überschreibt das Dashboard diesen Wert automatisch.</small>
                 </div>
 

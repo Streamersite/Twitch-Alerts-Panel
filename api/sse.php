@@ -14,7 +14,6 @@ if ($user === null) {
     exit;
 }
 
-// Session sofort freigeben, damit andere Requests nicht blockiert werden!
 session_write_close();
 
 @ini_set('output_buffering', 'off');
@@ -34,18 +33,35 @@ if ($lastId === 0 && !empty($_SERVER['HTTP_LAST_EVENT_ID'])) {
 }
 $knownResetCounter = (int) Settings::get('reset_counter', '0');
 
+// Echten Twitch-Status sofort beim Verbindungsaufbau senden
+$currentStatus = TwitchApi::getStreamStatus();
+$lastSentMode = $currentStatus['mode'];
+
 echo "retry: 3000\n";
-echo "event: connected\n";
-echo 'data: ' . json_encode(['status' => 'online', 'time' => time()]) . "\n\n";
+echo "event: status\n";
+echo 'data: ' . json_encode($currentStatus, JSON_UNESCAPED_UNICODE) . "\n\n";
 flush();
 
 $startedAt = time();
 $maxRuntime = 25;
+$tick = 0;
 
 while (!connection_aborted() && (time() - $startedAt) < $maxRuntime) {
+    $tick++;
     try {
         $freshSettings = Settings::all(true);
         $currentReset = (int) ($freshSettings['reset_counter'] ?? 0);
+
+        // Status alle 5 Sekunden abgleichen (nutzt 45s-Cache + sofortige Webhook-Updates)
+        if ($tick % 5 === 0) {
+            $st = TwitchApi::getStreamStatus();
+            if ($st['mode'] !== $lastSentMode) {
+                $lastSentMode = $st['mode'];
+                echo "event: status\n";
+                echo 'data: ' . json_encode($st, JSON_UNESCAPED_UNICODE) . "\n\n";
+                flush();
+            }
+        }
 
         if ($currentReset !== $knownResetCounter) {
             $knownResetCounter = $currentReset;

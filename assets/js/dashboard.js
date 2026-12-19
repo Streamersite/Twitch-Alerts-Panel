@@ -3,17 +3,8 @@
 
     const state = window.TSD_INITIAL_STATE || { last_id: 0, hype_train_record: 0, panels: {} };
     const alarmTimers = {};
+    const SCROLLABLE_PANELS = new Set(['channelpoints', 'follow', 'sub', 'bits']);
     let eventSource = null;
-
-    const statusBadge = document.getElementById('statusBadge');
-    const statusText = document.getElementById('statusText');
-
-    function setStatus(mode, label) {
-        if (!statusBadge || !statusText) return;
-        statusBadge.classList.remove('status-connecting', 'status-online', 'status-offline');
-        statusBadge.classList.add('status-' + mode);
-        statusText.textContent = label;
-    }
 
     function escapeHtml(str) {
         const div = document.createElement('div');
@@ -40,9 +31,11 @@
         return det;
     }
 
-    function buildItemLi(item) {
+    function buildItemLi(item, isLatest) {
         const li = document.createElement('li');
-        li.className = 'event-item' + (item.is_test ? ' is-test' : '');
+        li.className = 'event-item'
+            + (isLatest ? ' is-latest' : '')
+            + (item.is_test ? ' is-test' : '');
         const detail = formatDetail(item);
         li.innerHTML =
             '<div class="event-main">' +
@@ -53,7 +46,8 @@
         return li;
     }
 
-    function trigger15SecondAlarm(panelType) {
+    // Visueller Alert: genau 5 Sekunden
+    function trigger5SecondAlarm(panelType) {
         const card = document.querySelector('[data-panel="' + panelType + '"]');
         if (!card) return;
         card.classList.add('alarm-active');
@@ -63,7 +57,7 @@
         alarmTimers[panelType] = setTimeout(function () {
             card.classList.remove('alarm-active');
             delete alarmTimers[panelType];
-        }, 15000); // Feste 15 Sekunden
+        }, 5000);
 
         if (window.TSD_APP) {
             window.TSD_APP.playAlertChime();
@@ -86,14 +80,15 @@
             const listEl = document.querySelector('[data-list="' + type + '"]');
             if (!listEl) return;
             listEl.innerHTML = '';
+            const maxVisible = SCROLLABLE_PANELS.has(type) ? 50 : 5;
             if (!p.items || p.items.length === 0) {
                 const emptyLi = document.createElement('li');
                 emptyLi.className = 'panel-empty';
                 emptyLi.textContent = 'Noch keine Einträge in diesem Stream';
                 listEl.appendChild(emptyLi);
             } else {
-                p.items.forEach(function (item) {
-                    listEl.appendChild(buildItemLi(item));
+                p.items.slice(0, maxVisible).forEach(function (item, idx) {
+                    listEl.appendChild(buildItemLi(item, idx === 0));
                 });
             }
         });
@@ -104,7 +99,6 @@
         if (!type) return;
         state.last_id = Math.max(state.last_id, Number(ev.id || 0));
 
-        // Echte Events zählen in die Tageszähler; Testalarme lösen nur den 15s-Alarm + Eintrag aus
         if (!ev.is_test && state.panels[type]) {
             const p = state.panels[type];
             const amt = Number(ev.amount || 0);
@@ -130,30 +124,40 @@
         if (listEl) {
             const empty = listEl.querySelector('.panel-empty');
             if (empty) empty.remove();
-            listEl.prepend(buildItemLi(ev));
-            while (listEl.children.length > 25) {
+
+            // Bisherigen "neuesten" Eintrag entmarkieren, neuen Eintrag farblich hervorheben
+            listEl.querySelectorAll('.event-item.is-latest').forEach(function (oldEl) {
+                oldEl.classList.remove('is-latest');
+            });
+
+            listEl.prepend(buildItemLi(ev, true));
+            const maxVisible = SCROLLABLE_PANELS.has(type) ? 50 : 5;
+            while (listEl.children.length > maxVisible) {
                 listEl.lastElementChild.remove();
             }
         }
 
-        trigger15SecondAlarm(type);
+        trigger5SecondAlarm(type);
     }
 
     function connectSse() {
         if (!window.EventSource || !window.TSD_APP) {
-            setStatus('offline', 'Offline');
             return;
         }
         if (eventSource) {
             eventSource.close();
         }
 
-        setStatus('connecting', 'Verbindet');
         const url = window.TSD_APP.apiUrl('/api/sse?last_id=' + encodeURIComponent(state.last_id));
         eventSource = new EventSource(url);
 
-        eventSource.addEventListener('connected', function () {
-            setStatus('online', 'Online');
+        eventSource.addEventListener('status', function (msg) {
+            try {
+                const st = JSON.parse(msg.data);
+                if (st && st.mode && st.label) {
+                    window.TSD_APP.updateStatusBadge(st.mode, st.label);
+                }
+            } catch (e) {}
         });
 
         eventSource.addEventListener('stream_event', function (msg) {
@@ -172,10 +176,7 @@
 
         eventSource.onerror = function () {
             if (eventSource && eventSource.readyState === EventSource.CLOSED) {
-                setStatus('offline', 'Offline');
                 setTimeout(connectSse, 3000);
-            } else {
-                setStatus('connecting', 'Verbindet');
             }
         };
     }

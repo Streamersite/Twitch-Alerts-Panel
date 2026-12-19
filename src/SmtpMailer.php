@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Abhängigkeitsfreier E-Mail-Versand:
- *  - Eigener SMTP-Server (direkt per SSL/STARTTLS, falls vom Nutzer eingerichtet)
+ *  - Eigener SMTP-Server (AUTH PLAIN + AUTH LOGIN Fallback, SSL/STARTTLS)
  *  - streamersite.de Mailserver (über geschütztes HTTPS-Relay ohne Passwörter im Repo)
  *  - Feedback-Versand direkt an github@streamersite.de über streamersite.de
  */
@@ -150,7 +150,7 @@ final class SmtpMailer
         try {
             self::expect($socket, [220]);
             $ehloHost = preg_replace('/[^a-zA-Z0-9.-]/', '', $_SERVER['HTTP_HOST'] ?? 'localhost') ?: 'localhost';
-            self::command($socket, "EHLO {$ehloHost}", [250]);
+            $ehloRes = self::command($socket, "EHLO {$ehloHost}", [250]);
 
             if ($enc === 'tls') {
                 self::command($socket, 'STARTTLS', [220]);
@@ -162,12 +162,24 @@ final class SmtpMailer
                 if (!$cryptoOk) {
                     throw new RuntimeException('STARTTLS-Verschlüsselung konnte nicht aufgebaut werden.');
                 }
-                self::command($socket, "EHLO {$ehloHost}", [250]);
+                $ehloRes = self::command($socket, "EHLO {$ehloHost}", [250]);
             }
 
-            self::command($socket, 'AUTH LOGIN', [334]);
-            self::command($socket, base64_encode($user), [334]);
-            self::command($socket, base64_encode($pass), [235]);
+            // AUTH PLAIN bevorzugt, Fallback auf AUTH LOGIN
+            if (stripos($ehloRes, 'PLAIN') !== false) {
+                $authToken = base64_encode("\0" . $user . "\0" . $pass);
+                try {
+                    self::command($socket, 'AUTH PLAIN ' . $authToken, [235]);
+                } catch (RuntimeException $plainErr) {
+                    self::command($socket, 'AUTH LOGIN', [334]);
+                    self::command($socket, base64_encode($user), [334]);
+                    self::command($socket, base64_encode($pass), [235]);
+                }
+            } else {
+                self::command($socket, 'AUTH LOGIN', [334]);
+                self::command($socket, base64_encode($user), [334]);
+                self::command($socket, base64_encode($pass), [235]);
+            }
 
             self::command($socket, 'MAIL FROM:<' . $fromEmail . '>', [250]);
             self::command($socket, 'RCPT TO:<' . $toEmail . '>', [250, 251]);

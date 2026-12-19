@@ -15,9 +15,6 @@ require_once __DIR__ . '/SmtpMailer.php';
 require_once __DIR__ . '/PdfReport.php';
 require_once __DIR__ . '/Layout.php';
 
-/**
- * Startet eine gehärtete PHP-Session.
- */
 function start_app_session(): void
 {
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -39,9 +36,6 @@ function start_app_session(): void
     session_start();
 }
 
-/**
- * Ermittelt den Basis-Pfad (unterstützt Domain-Root und Unterordner).
- */
 function app_base_path(): string
 {
     static $base = null;
@@ -58,18 +52,12 @@ function app_base_path(): string
     return $base;
 }
 
-/**
- * Erzeugt eine saubere relative URL ohne Dateiendungen.
- */
 function app_url(string $path = '/'): string
 {
     $path = '/' . ltrim($path, '/');
     return app_base_path() . $path;
 }
 
-/**
- * Erzeugt eine vollständige absolute URL (z. B. für Webhook-Callback & OAuth).
- */
 function app_full_url(string $path = '/'): string
 {
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -80,9 +68,6 @@ function app_full_url(string $path = '/'): string
     return $scheme . '://' . $host . app_url($path);
 }
 
-/**
- * Lädt die Konfiguration, falls vorhanden.
- */
 function app_config(): ?array
 {
     static $cfg = false;
@@ -103,9 +88,6 @@ function app_config(): ?array
     return $cfg;
 }
 
-/**
- * Prüft, ob Konfiguration und mindestens ein Benutzer existieren.
- */
 function is_app_installed(): bool
 {
     $cfg = app_config();
@@ -121,9 +103,6 @@ function is_app_installed(): bool
     }
 }
 
-/**
- * Erzwingt abgeschlossenes Erst-Setup. Leitet andernfalls auf /setup um.
- */
 function require_installed(): void
 {
     if (!is_app_installed()) {
@@ -131,26 +110,17 @@ function require_installed(): void
     }
 }
 
-/**
- * Saubere Weiterleitung ohne Dateiendung.
- */
 function redirect_to(string $path): never
 {
     header('Location: ' . app_url($path));
     exit;
 }
 
-/**
- * HTML-Escaping Kurzform.
- */
 function e(?string $value): string
 {
     return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
-/**
- * CSRF-Token abrufen oder erzeugen.
- */
 function csrf_token(): string
 {
     start_app_session();
@@ -160,9 +130,6 @@ function csrf_token(): string
     return $_SESSION['csrf_token'];
 }
 
-/**
- * Prüft das übermittelte CSRF-Token.
- */
 function verify_csrf(?string $token): bool
 {
     start_app_session();
@@ -172,9 +139,6 @@ function verify_csrf(?string $token): bool
     return hash_equals($_SESSION['csrf_token'], $token);
 }
 
-/**
- * Sendet eine JSON-Antwort und beendet das Skript.
- */
 function json_response(array $data, int $status = 200): never
 {
     http_response_code($status);

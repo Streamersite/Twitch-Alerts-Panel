@@ -7,6 +7,7 @@ final class Settings
         'twitch_client_secret',
         'twitch_user_token',
         'twitch_refresh_token',
+        'twitch_app_token',
         'smtp_pass',
     ];
 
@@ -64,9 +65,6 @@ final class Settings
         }
     }
 
-    /**
-     * Prüft, ob ein eigener SMTP-Mailserver vollständig eingetragen ist.
-     */
     public static function hasExternalSmtpConfigured(): bool
     {
         return trim(self::get('smtp_host')) !== ''
@@ -81,11 +79,17 @@ final class Settings
      */
     public static function resolveMailProvider(): string
     {
-        $mode = self::get('report_mode', 'download');
+        $mode = self::get('report_mode', 'streamersite');
         if ($mode === 'external' && self::hasExternalSmtpConfigured()) {
             return 'external';
         }
         return 'streamersite';
+    }
+
+    public static function soundVolume(): int
+    {
+        $vol = (int) self::get('sound_volume', '70');
+        return max(0, min(100, $vol));
     }
 
     public static function logoVersion(): string

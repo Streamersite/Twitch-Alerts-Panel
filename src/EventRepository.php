@@ -3,14 +3,25 @@ declare(strict_types=1);
 
 final class EventRepository
 {
+    // Exakte Reihenfolge:
+    // Reihe 1: Kanalpunkte, Follows, Subs, Bits
+    // Reihe 2: Hypetrain, Raids, Shoutouts
     public const PANEL_TYPES = [
-        'raid',
-        'bits',
+        'channelpoints',
         'follow',
         'sub',
+        'bits',
         'hypetrain',
+        'raid',
         'shoutout',
+    ];
+
+    // Scrollbare Panels (zeigen mehr Einträge per Scrollleiste)
+    public const SCROLLABLE_PANELS = [
         'channelpoints',
+        'follow',
+        'sub',
+        'bits',
     ];
 
     public static function recordEvent(
@@ -50,7 +61,6 @@ final class EventRepository
 
         $id = (int) $pdo->lastInsertId();
 
-        // Hype-Train-Rekord bei echten Events automatisch überschreiben
         if ($type === 'hypetrain' && !$isTest) {
             $currentRecord = (int) Settings::get('hype_train_record', '0');
             if ($amount > $currentRecord) {
@@ -84,20 +94,19 @@ final class EventRepository
         $panels = [];
         foreach (self::PANEL_TYPES as $type) {
             $panels[$type] = [
-                'count'       => 0,
-                'total'       => 0,
-                'max_level'   => 0,
-                'items'       => [],
+                'count'     => 0,
+                'total'     => 0,
+                'max_level' => 0,
+                'items'     => [],
             ];
         }
 
-        // Echte Events seit letztem Reset aggregieren
         $stmt = $pdo->prepare(
             'SELECT id, event_type, username, amount, detail, is_test, created_at
              FROM events
              WHERE created_at >= :since AND is_test = 0
              ORDER BY id DESC
-             LIMIT 300'
+             LIMIT 500'
         );
         $stmt->execute([':since' => $since]);
         $rows = $stmt->fetchAll();
@@ -113,7 +122,10 @@ final class EventRepository
             if ($t === 'hypetrain' && $amt > $panels[$t]['max_level']) {
                 $panels[$t]['max_level'] = $amt;
             }
-            if (count($panels[$t]['items']) < 25) {
+
+            // Max. 5 Einträge für Hypetrain, Raids & Shoutouts; bis zu 50 scrollbare für Bits, Follows, Subs, Kanalpunkte
+            $maxVisible = in_array($t, self::SCROLLABLE_PANELS, true) ? 50 : 5;
+            if (count($panels[$t]['items']) < $maxVisible) {
                 $panels[$t]['items'][] = [
                     'id'         => (int) $row['id'],
                     'event_type' => $t,
@@ -182,13 +194,13 @@ final class EventRepository
     public static function createRandomTestAlarm(): array
     {
         $samples = [
-            ['type' => 'raid',          'user' => 'TestRaiderTV',    'amount' => random_int(12, 180), 'detail' => 'Test-Raid'],
-            ['type' => 'bits',          'user' => 'PixelCheerer',    'amount' => [100, 250, 500, 1000][random_int(0, 3)], 'detail' => 'Test-Cheers'],
+            ['type' => 'channelpoints', 'user' => 'KaffeeTrinker',   'amount' => 500, 'detail' => 'Trinkpause! (Test)'],
             ['type' => 'follow',        'user' => 'NeuerFollower99', 'amount' => 1, 'detail' => 'Test-Follow'],
             ['type' => 'sub',           'user' => 'TreuerViewer',    'amount' => 1, 'detail' => 'Tier 1 Abo (Test)'],
+            ['type' => 'bits',          'user' => 'PixelCheerer',    'amount' => [100, 250, 500, 1000][random_int(0, 3)], 'detail' => 'Test-Cheers'],
             ['type' => 'hypetrain',     'user' => 'Community',       'amount' => random_int(2, 6), 'detail' => 'Test Hype Train'],
+            ['type' => 'raid',          'user' => 'TestRaiderTV',    'amount' => random_int(12, 180), 'detail' => 'Test-Raid'],
             ['type' => 'shoutout',      'user' => 'StreamerFreund',  'amount' => random_int(15, 95), 'detail' => 'Test-Shoutout'],
-            ['type' => 'channelpoints', 'user' => 'KaffeeTrinker',   'amount' => 500, 'detail' => 'Trinkpause! (Test)'],
         ];
         $pick = $samples[random_int(0, count($samples) - 1)];
         $row = self::recordEvent($pick['type'], $pick['user'], $pick['amount'], $pick['detail'], null, true);

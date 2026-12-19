@@ -1,15 +1,6 @@
 (function () {
     'use strict';
 
-    // Status-Badge auf der Einstellungsseite sauber auf Online setzen
-    const statusBadge = document.getElementById('statusBadge');
-    const statusText = document.getElementById('statusText');
-    if (statusBadge && statusText) {
-        statusBadge.classList.remove('status-connecting', 'status-offline');
-        statusBadge.classList.add('status-online');
-        statusText.textContent = 'Online';
-    }
-
     // Hilfe-Modal für Twitch Developer Schlüssel
     const helpBtn = document.getElementById('openTwitchHelpBtn');
     if (helpBtn && window.TSD_APP) {
@@ -32,19 +23,17 @@
         });
     });
 
-    // 3 Optionen: a) Download, b) Per E-Mail (streamersite.de), c) Eigener Mailserver
+    // 2 Optionen: Per E-Mail (streamersite.de) oder Eigener Mailserver
     const modeRadios = document.querySelectorAll('input[name="report_mode"]');
     const streamersiteInfoWrap = document.getElementById('streamersiteInfoWrap');
     const externalSmtpWrap = document.getElementById('externalSmtpWrap');
-    const sendTestEmailBtn = document.getElementById('sendTestEmailBtn');
 
     function syncEmailModeUi() {
         const selected = document.querySelector('input[name="report_mode"]:checked');
-        const val = selected ? selected.value : 'download';
+        const val = selected ? selected.value : 'streamersite';
 
         if (streamersiteInfoWrap) streamersiteInfoWrap.hidden = val !== 'streamersite';
         if (externalSmtpWrap) externalSmtpWrap.hidden = val !== 'external';
-        if (sendTestEmailBtn) sendTestEmailBtn.hidden = (val !== 'streamersite' && val !== 'external');
 
         document.querySelectorAll('.mode-option').forEach(function (lbl) {
             const inp = lbl.querySelector('input[type="radio"]');
@@ -58,6 +47,7 @@
     syncEmailModeUi();
 
     // Test-E-Mail senden
+    const sendTestEmailBtn = document.getElementById('sendTestEmailBtn');
     if (sendTestEmailBtn && window.TSD_APP) {
         sendTestEmailBtn.addEventListener('click', async function () {
             const orig = sendTestEmailBtn.textContent;

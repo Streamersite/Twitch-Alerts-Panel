@@ -3,10 +3,14 @@ declare(strict_types=1);
 
 final class Layout
 {
-    public static function renderHead(string $title, string $theme = 'dark', string $logoVersion = '1'): void
-    {
+    public static function renderHead(
+        string $title,
+        string $theme = 'dark',
+        string $logoVersion = '1',
+        string $bodyClass = ''
+    ): void {
         $themeAttr = ($theme === 'light') ? 'light' : 'dark';
-        $cssUrl = app_url('/assets/css/style.css') . '?v=1.2.0';
+        $cssUrl = app_url('/assets/css/style.css') . '?v=1.3.0';
         $faviconUrl = app_url('/favicon') . '?v=' . rawurlencode($logoVersion);
         ?>
 <!DOCTYPE html>
@@ -26,7 +30,7 @@ final class Layout
         })();
     </script>
 </head>
-<body>
+<body<?= $bodyClass !== '' ? ' class="' . e($bodyClass) . '"' : '' ?>>
         <?php
     }
 
@@ -34,12 +38,14 @@ final class Layout
     {
         $twitchName = Settings::get('twitch_display_name')
             ?: Settings::get('twitch_username')
-            ?: (string) ($user['username'] ?? 'Twitch Dashboard');
+            ?: (string) ($user['username'] ?? 'Stream Dashboard');
         $logoVer = Settings::logoVersion();
         $logoUrl = app_url('/logo') . '?v=' . rawurlencode($logoVer);
         $soundEnabled = Settings::get('sound_enabled', '1') === '1';
+        $soundVolume = Settings::soundVolume();
         $theme = Settings::get('theme_mode', 'dark');
         $mailProvider = Settings::resolveMailProvider();
+        $streamStatus = TwitchApi::getStreamStatus();
         $csrf = csrf_token();
         ?>
 <header class="navbar" data-csrf="<?= e($csrf) ?>" data-base-url="<?= e(app_base_path()) ?>">
@@ -58,23 +64,28 @@ final class Layout
         <a href="<?= e(app_url('/logout')) ?>" class="nav-link nav-link-logout">Logout</a>
     </nav>
 
-    <!-- RECHTS: Status, Dark/Light, Ton, Testalarm, Streambericht erhalten, Feedback, Neuer Stream -->
+    <!-- RECHTS: Status, Dark/Light, Ton + Lautstärke, Testalarm, Streambericht erhalten, Feedback, Neuer Stream -->
     <div class="nav-right">
-        <span id="statusBadge" class="status-badge status-connecting" title="Live-Verbindungsstatus">
+        <span id="statusBadge" class="status-badge status-<?= e($streamStatus['mode']) ?>" title="Twitch Verbindungs- &amp; Streamstatus">
             <span class="status-dot"></span>
-            <span id="statusText">Verbindet</span>
+            <span id="statusText"><?= e($streamStatus['label']) ?></span>
         </span>
 
         <button type="button" id="themeToggleBtn" class="btn btn-icon" title="Dark-/Light-Mode umschalten" aria-label="Farbschema wechseln">
             <span id="themeIcon"><?= $theme === 'light' ? '&#9728;' : '&#9790;' ?></span>
         </button>
 
-        <button type="button" id="soundToggleBtn" class="btn btn-icon <?= $soundEnabled ? 'is-active' : 'is-muted' ?>"
-                data-enabled="<?= $soundEnabled ? '1' : '0' ?>"
-                title="Hinweiston ein- oder ausschalten" aria-label="Hinweiston umschalten">
-            <span id="soundIcon"><?= $soundEnabled ? '&#128266;' : '&#128263;' ?></span>
-            <span class="btn-label-sm" id="soundLabel"><?= $soundEnabled ? 'Ton An' : 'Ton Aus' ?></span>
-        </button>
+        <div class="sound-control" title="Hinweiston ein/aus &amp; Lautstärke">
+            <button type="button" id="soundToggleBtn" class="btn btn-icon sound-toggle-btn <?= $soundEnabled ? 'is-active' : 'is-muted' ?>"
+                    data-enabled="<?= $soundEnabled ? '1' : '0' ?>"
+                    aria-label="Hinweiston umschalten">
+                <span id="soundIcon"><?= $soundEnabled ? '&#128266;' : '&#128263;' ?></span>
+                <span class="btn-label-sm" id="soundLabel"><?= $soundEnabled ? 'Ton An' : 'Ton Aus' ?></span>
+            </button>
+            <input type="range" id="volumeSlider" class="volume-slider" min="0" max="100" step="5"
+                   value="<?= $soundVolume ?>" aria-label="Lautstärke Hinweiston"
+                   title="Lautstärke: <?= $soundVolume ?>%">
+        </div>
 
         <button type="button" id="testAlarmBtn" class="btn btn-secondary" title="Zufälligen Testalarm auslösen">
             Testalarm
@@ -172,9 +183,9 @@ final class Layout
 
     public static function renderFooter(array $scripts = []): void
     {
-        echo '<script src="' . e(app_url('/assets/js/app.js')) . '?v=1.2.0"></script>' . "\n";
+        echo '<script src="' . e(app_url('/assets/js/app.js')) . '?v=1.3.0"></script>' . "\n";
         foreach ($scripts as $script) {
-            echo '<script src="' . e(app_url($script)) . '?v=1.2.0"></script>' . "\n";
+            echo '<script src="' . e(app_url($script)) . '?v=1.3.0"></script>' . "\n";
         }
         echo "</body>\n</html>\n";
     }
