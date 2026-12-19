@@ -10,7 +10,7 @@ final class Layout
         string $bodyClass = ''
     ): void {
         $themeAttr = ($theme === 'light') ? 'light' : 'dark';
-        $cssUrl = app_url('/assets/css/style.css') . '?v=1.4.0';
+        $cssUrl = app_url('/assets/css/style.css') . '?v=1.5.0';
         $faviconUrl = app_url('/favicon') . '?v=' . rawurlencode($logoVersion);
         ?>
 <!DOCTYPE html>
@@ -87,7 +87,7 @@ final class Layout
                    title="Lautstärke: <?= $soundVolume ?>%">
         </div>
 
-        <button type="button" id="testAlarmBtn" class="btn btn-secondary" title="Zufälligen Testalarm auslösen">
+        <button type="button" id="testAlarmBtn" class="btn btn-secondary" title="Alle 7 Panels nacheinander einmal testen">
             Testalarm
         </button>
 
@@ -183,9 +183,9 @@ final class Layout
 
     public static function renderFooter(array $scripts = []): void
     {
-        echo '<script src="' . e(app_url('/assets/js/app.js')) . '?v=1.4.0"></script>' . "\n";
+        echo '<script src="' . e(app_url('/assets/js/app.js')) . '?v=1.5.0"></script>' . "\n";
         foreach ($scripts as $script) {
-            echo '<script src="' . e(app_url($script)) . '?v=1.4.0"></script>' . "\n";
+            echo '<script src="' . e(app_url($script)) . '?v=1.5.0"></script>' . "\n";
         }
         echo "</body>\n</html>\n";
     }

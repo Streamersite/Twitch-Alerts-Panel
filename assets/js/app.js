@@ -130,13 +130,11 @@
 
     const testAlarmBtn = document.getElementById('testAlarmBtn');
     if (testAlarmBtn) {
-        testAlarmBtn.addEventListener('click', async function () {
-            testAlarmBtn.disabled = true;
-            try {
-                const res = await postAction({ action: 'test_alarm' });
-                showToast(res.message || (res.ok ? 'Testalarm ausgelöst.' : 'Testalarm fehlgeschlagen.'), res.ok ? 'success' : 'error');
-            } finally {
-                testAlarmBtn.disabled = false;
+        testAlarmBtn.addEventListener('click', function () {
+            if (window.TSD_DASHBOARD && typeof window.TSD_DASHBOARD.toggleSequentialTest === 'function') {
+                window.TSD_DASHBOARD.toggleSequentialTest(testAlarmBtn);
+            } else {
+                window.location.href = apiUrl('/?testalarm=1');
             }
         });
     }

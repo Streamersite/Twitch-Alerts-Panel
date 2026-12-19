@@ -3,8 +3,21 @@
 
     const state = window.TSD_INITIAL_STATE || { last_id: 0, hype_train_record: 0, panels: {} };
     const alarmTimers = {};
+    const seenEventIds = new Set();
     const SCROLLABLE_PANELS = new Set(['channelpoints', 'follow', 'sub', 'bits']);
     let eventSource = null;
+
+    // Bereits geladene Event-IDs merken, damit nichts doppelt auslösen kann
+    if (state.panels) {
+        Object.keys(state.panels).forEach(function (type) {
+            const items = state.panels[type] && state.panels[type].items;
+            if (Array.isArray(items)) {
+                items.forEach(function (it) {
+                    if (it && it.id) seenEventIds.add(Number(it.id));
+                });
+            }
+        });
+    }
 
     function escapeHtml(str) {
         const div = document.createElement('div');
@@ -31,9 +44,12 @@
         return det;
     }
 
-    function buildItemLi(item, highlightDuringAlert) {
+    function buildItemLi(item, highlightDuringAlert, isTempTest) {
         const li = document.createElement('li');
         li.className = 'event-item' + (highlightDuringAlert ? ' is-alert-highlight' : '');
+        if (isTempTest) {
+            li.setAttribute('data-temp-test', '1');
+        }
         const detail = formatDetail(item);
         li.innerHTML =
             '<div class="event-main">' +
@@ -44,25 +60,158 @@
         return li;
     }
 
-    // Visueller Alert & helle Blink-Markierung des neusten Eintrags: exakt 5 Sekunden
-    function trigger5SecondAlarm(panelType) {
+    function ensureEmptyPlaceholder(listEl) {
+        if (!listEl) return;
+        const hasRealItems = listEl.querySelector('.event-item');
+        const hasEmpty = listEl.querySelector('.panel-empty');
+        if (!hasRealItems && !hasEmpty) {
+            const emptyLi = document.createElement('li');
+            emptyLi.className = 'panel-empty';
+            emptyLi.textContent = 'Noch keine Einträge in diesem Stream';
+            listEl.appendChild(emptyLi);
+        }
+    }
+
+    function clearPanelAlarm(panelType) {
         const card = document.querySelector('[data-panel="' + panelType + '"]');
+        if (alarmTimers[panelType]) {
+            clearTimeout(alarmTimers[panelType]);
+            delete alarmTimers[panelType];
+        }
         if (!card) return;
+        card.classList.remove('alarm-active');
+        card.querySelectorAll('.event-item.is-alert-highlight').forEach(function (el) {
+            el.classList.remove('is-alert-highlight');
+        });
+    }
+
+    // Visueller Alert & helle Blink-Markierung des neusten Eintrags: exakt 5 Sekunden
+    function trigger5SecondAlarm(panelType, onComplete) {
+        const card = document.querySelector('[data-panel="' + panelType + '"]');
+        if (!card) {
+            if (typeof onComplete === 'function') onComplete();
+            return;
+        }
         card.classList.add('alarm-active');
         if (alarmTimers[panelType]) {
             clearTimeout(alarmTimers[panelType]);
         }
         alarmTimers[panelType] = setTimeout(function () {
-            card.classList.remove('alarm-active');
-            card.querySelectorAll('.event-item.is-alert-highlight').forEach(function (el) {
-                el.classList.remove('is-alert-highlight');
-            });
-            delete alarmTimers[panelType];
+            clearPanelAlarm(panelType);
+            if (typeof onComplete === 'function') {
+                onComplete();
+            }
         }, 5000);
 
         if (window.TSD_APP) {
             window.TSD_APP.playAlertChime();
         }
+    }
+
+    // Sequentieller Testalarm: Testet alle 7 Panels genau 1x nacheinander
+    const TEST_SEQUENCE = [
+        { event_type: 'channelpoints', username: 'KaffeeTrinker',   amount: 500, detail: 'Trinkpause! (Test)' },
+        { event_type: 'follow',        username: 'NeuerFollower99', amount: 1,   detail: 'Test-Follow' },
+        { event_type: 'sub',           username: 'TreuerViewer',    amount: 1,   detail: 'Tier 1 Abo (Test)' },
+        { event_type: 'bits',          username: 'PixelCheerer',    amount: 500, detail: 'Test-Cheers' },
+        { event_type: 'hypetrain',     username: 'Hype Train',      amount: 3,   detail: 'Test Hype Train' },
+        { event_type: 'raid',          username: 'TestRaiderTV',    amount: 45,  detail: 'Test-Raid' },
+        { event_type: 'shoutout',      username: 'StreamerFreund',  amount: 30,  detail: 'Test-Shoutout' },
+    ];
+
+    let testRunning = false;
+    let testStepTimer = null;
+    let activeTestButton = null;
+
+    function cleanupTempTestItems() {
+        document.querySelectorAll('.event-item[data-temp-test="1"]').forEach(function (el) {
+            const listEl = el.parentElement;
+            el.remove();
+            ensureEmptyPlaceholder(listEl);
+        });
+    }
+
+    function stopSequentialTest(showCanceledToast) {
+        testRunning = false;
+        if (testStepTimer) {
+            clearTimeout(testStepTimer);
+            testStepTimer = null;
+        }
+        TEST_SEQUENCE.forEach(function (item) {
+            clearPanelAlarm(item.event_type);
+        });
+        cleanupTempTestItems();
+        if (activeTestButton) {
+            activeTestButton.textContent = 'Testalarm';
+            activeTestButton.classList.remove('btn-accent');
+            activeTestButton.classList.add('btn-secondary');
+        }
+        if (showCanceledToast && window.TSD_APP) {
+            window.TSD_APP.showToast('Testalarm gestoppt.', 'success');
+        }
+    }
+
+    function toggleSequentialTest(btnEl) {
+        activeTestButton = btnEl || document.getElementById('testAlarmBtn');
+        if (testRunning) {
+            stopSequentialTest(true);
+            return;
+        }
+
+        testRunning = true;
+        if (activeTestButton) {
+            activeTestButton.classList.remove('btn-secondary');
+            activeTestButton.classList.add('btn-accent');
+        }
+
+        function runStep(index) {
+            if (!testRunning) return;
+
+            if (index >= TEST_SEQUENCE.length) {
+                stopSequentialTest(false);
+                if (window.TSD_APP) {
+                    window.TSD_APP.showToast('Testalarm für alle 7 Panels abgeschlossen.', 'success');
+                }
+                return;
+            }
+
+            const sample = TEST_SEQUENCE[index];
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+
+            if (activeTestButton) {
+                activeTestButton.textContent = 'Test (' + (index + 1) + '/7) – Stopp';
+            }
+
+            const listEl = document.querySelector('[data-list="' + sample.event_type + '"]');
+            let tempLi = null;
+            if (listEl) {
+                const empty = listEl.querySelector('.panel-empty');
+                if (empty) empty.remove();
+                tempLi = buildItemLi(
+                    Object.assign({ time: hh + ':' + mm }, sample),
+                    true,
+                    true
+                );
+                listEl.prepend(tempLi);
+            }
+
+            trigger5SecondAlarm(sample.event_type, function () {
+                if (tempLi && tempLi.parentElement) {
+                    const parent = tempLi.parentElement;
+                    tempLi.remove();
+                    ensureEmptyPlaceholder(parent);
+                }
+                if (testRunning) {
+                    testStepTimer = setTimeout(function () {
+                        runStep(index + 1);
+                    }, 300);
+                }
+            });
+        }
+
+        runStep(0);
     }
 
     function applySnapshot(snap) {
@@ -83,13 +232,11 @@
             listEl.innerHTML = '';
             const maxVisible = SCROLLABLE_PANELS.has(type) ? 50 : 5;
             if (!p.items || p.items.length === 0) {
-                const emptyLi = document.createElement('li');
-                emptyLi.className = 'panel-empty';
-                emptyLi.textContent = 'Noch keine Einträge in diesem Stream';
-                listEl.appendChild(emptyLi);
+                ensureEmptyPlaceholder(listEl);
             } else {
                 p.items.slice(0, maxVisible).forEach(function (item) {
-                    listEl.appendChild(buildItemLi(item, false));
+                    if (item && item.id) seenEventIds.add(Number(item.id));
+                    listEl.appendChild(buildItemLi(item, false, false));
                 });
             }
         });
@@ -98,7 +245,15 @@
     function handleIncomingEvent(ev) {
         const type = ev.event_type;
         if (!type) return;
-        state.last_id = Math.max(state.last_id, Number(ev.id || 0));
+
+        const evId = Number(ev.id || 0);
+        if (evId > 0) {
+            if (seenEventIds.has(evId)) {
+                return;
+            }
+            seenEventIds.add(evId);
+            state.last_id = Math.max(state.last_id, evId);
+        }
 
         if (!ev.is_test && state.panels[type]) {
             const p = state.panels[type];
@@ -130,7 +285,7 @@
                 oldEl.classList.remove('is-alert-highlight');
             });
 
-            listEl.prepend(buildItemLi(ev, true));
+            listEl.prepend(buildItemLi(ev, true, false));
             const maxVisible = SCROLLABLE_PANELS.has(type) ? 50 : 5;
             while (listEl.children.length > maxVisible) {
                 listEl.lastElementChild.remove();
@@ -146,6 +301,7 @@
         }
         if (eventSource) {
             eventSource.close();
+            eventSource = null;
         }
 
         const url = window.TSD_APP.apiUrl('/api/sse?last_id=' + encodeURIComponent(state.last_id));
@@ -174,16 +330,47 @@
             } catch (e) {}
         });
 
-        eventSource.onerror = function () {
-            if (eventSource && eventSource.readyState === EventSource.CLOSED) {
-                setTimeout(connectSse, 3000);
+        // Sauberer Zyklus-Reconnect mit stets aktueller state.last_id
+        eventSource.addEventListener('reconnect', function (msg) {
+            try {
+                const info = JSON.parse(msg.data);
+                if (info && info.last_id) {
+                    state.last_id = Math.max(state.last_id, Number(info.last_id));
+                }
+            } catch (e) {}
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
             }
+            setTimeout(connectSse, 250);
+        });
+
+        eventSource.onerror = function () {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+            setTimeout(connectSse, 3000);
         };
     }
 
     window.TSD_DASHBOARD = {
         applySnapshot: applySnapshot,
+        toggleSequentialTest: toggleSequentialTest,
     };
 
     connectSse();
+
+    // Falls Testalarm von der Einstellungsseite gestartet wurde (?testalarm=1)
+    try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('testalarm') === '1') {
+            params.delete('testalarm');
+            const cleanUrl = window.location.pathname + (params.toString() ? '?' + params.toString() : '');
+            window.history.replaceState({}, '', cleanUrl);
+            setTimeout(function () {
+                toggleSequentialTest(document.getElementById('testAlarmBtn'));
+            }, 350);
+        }
+    } catch (e) {}
 })();

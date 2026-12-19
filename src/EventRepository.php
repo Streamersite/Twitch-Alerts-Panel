@@ -151,7 +151,7 @@ final class EventRepository
         $stmt = $pdo->prepare(
             'SELECT id, event_type, username, amount, detail, is_test, created_at
              FROM events
-             WHERE id > :last_id
+             WHERE id > :last_id AND is_test = 0
              ORDER BY id ASC
              LIMIT 50'
         );

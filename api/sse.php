@@ -27,10 +27,11 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
 header('Connection: keep-alive');
 header('X-Accel-Buffering: no');
 
-$lastId = isset($_GET['last_id']) ? (int) $_GET['last_id'] : 0;
-if ($lastId === 0 && !empty($_SERVER['HTTP_LAST_EVENT_ID'])) {
-    $lastId = (int) $_SERVER['HTTP_LAST_EVENT_ID'];
-}
+// Immer die höchste ID aus Query-Parameter und Last-Event-ID Header nutzen (verhindert Endlos-Wiederholungen)
+$getLastId    = isset($_GET['last_id']) ? (int) $_GET['last_id'] : 0;
+$headerLastId = !empty($_SERVER['HTTP_LAST_EVENT_ID']) ? (int) $_SERVER['HTTP_LAST_EVENT_ID'] : 0;
+$lastId       = max($getLastId, $headerLastId);
+
 $knownResetCounter = (int) Settings::get('reset_counter', '0');
 
 $currentStatus = TwitchApi::getStreamStatus();
@@ -93,4 +94,11 @@ while (!connection_aborted() && (time() - $startedAt) < $maxRuntime) {
     }
 
     sleep(1);
+}
+
+// Sauberes Reconnect-Signal mit aktueller last_id (funktioniert auch hinter Proxys wie Cloudflare/Nginx)
+if (!connection_aborted()) {
+    echo "event: reconnect\n";
+    echo 'data: ' . json_encode(['last_id' => $lastId]) . "\n\n";
+    flush();
 }
