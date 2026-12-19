@@ -3,9 +3,6 @@ declare(strict_types=1);
 
 final class EventRepository
 {
-    // Exakte Reihenfolge:
-    // Reihe 1: Kanalpunkte, Follows, Subs, Bits
-    // Reihe 2: Hypetrain, Raids, Shoutouts
     public const PANEL_TYPES = [
         'channelpoints',
         'follow',
@@ -16,7 +13,6 @@ final class EventRepository
         'shoutout',
     ];
 
-    // Scrollbare Panels (zeigen mehr Einträge per Scrollleiste)
     public const SCROLLABLE_PANELS = [
         'channelpoints',
         'follow',
@@ -123,7 +119,6 @@ final class EventRepository
                 $panels[$t]['max_level'] = $amt;
             }
 
-            // Max. 5 Einträge für Hypetrain, Raids & Shoutouts; bis zu 50 scrollbare für Bits, Follows, Subs, Kanalpunkte
             $maxVisible = in_array($t, self::SCROLLABLE_PANELS, true) ? 50 : 5;
             if (count($panels[$t]['items']) < $maxVisible) {
                 $panels[$t]['items'][] = [

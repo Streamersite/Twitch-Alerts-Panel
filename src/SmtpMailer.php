@@ -4,8 +4,8 @@ declare(strict_types=1);
 /**
  * Abhängigkeitsfreier E-Mail-Versand:
  *  - Eigener SMTP-Server (AUTH PLAIN + AUTH LOGIN Fallback, SSL/STARTTLS)
- *  - streamersite.de Mailserver (über geschütztes HTTPS-Relay ohne Passwörter im Repo)
- *  - Feedback-Versand direkt an github@streamersite.de über streamersite.de
+ *  - streamersite.de Mailserver (über HTTPS-Relay ohne Passwörter im Repo)
+ *  - Feedback an github@streamersite.de & 1x-Passwort (10 Min. gültig)
  */
 final class SmtpMailer
 {
@@ -28,7 +28,7 @@ final class SmtpMailer
                 . "im Anhang findest du deinen aktuellen PDF-Streambericht für den Kanal {$channelName}.\n"
                 . "Zeitraum seit: {$since}\n"
                 . "Bisheriger Hype-Train-Rekord: Stufe {$record}\n\n"
-                . "Viele Grüße\nDein Twitch Stream Dashboard";
+                . "Viele Grüße\nDein Stream Dashboard";
 
             return self::sendViaExternalSmtp($toEmail, $subject, $body, $pdfBinary, $pdfFilename);
         }
@@ -48,7 +48,7 @@ final class SmtpMailer
     public static function sendTestMail(string $toEmail, string $username): array
     {
         if (Settings::resolveMailProvider() === 'external') {
-            $subject = 'Test-E-Mail | Twitch Stream Dashboard';
+            $subject = 'Test-E-Mail | Stream Dashboard';
             $body = "Hallo {$username},\n\n"
                 . "dein E-Mail-Versand über deinen eigenen Mailserver funktioniert einwandfrei!\n"
                 . "Gesendet am: " . date('d.m.Y H:i:s');
@@ -60,6 +60,28 @@ final class SmtpMailer
             'type'     => 'test',
             'to_email' => $toEmail,
             'username' => $username,
+        ]);
+    }
+
+    public static function sendOneTimePassword(string $toEmail, string $username, string $otpCode): array
+    {
+        if (Settings::resolveMailProvider() === 'external') {
+            $subject = 'Dein Einmal-Passwort (10 Minuten gültig) | Stream Dashboard';
+            $body = "Hallo {$username},\n\n"
+                . "du hast ein Einmal-Passwort zum Anmelden angefordert.\n\n"
+                . "Einmal-Passwort: {$otpCode}\n\n"
+                . "Dieses Einmal-Passwort ist 10 Minuten gültig und kann genau einmal auf der Login-Seite verwendet werden.\n"
+                . "Danach kannst du direkt im Benutzerkonto ein neues Passwort vergeben.\n\n"
+                . "Falls du diese Anfrage nicht gestellt hast, kannst du diese E-Mail einfach ignorieren.";
+
+            return self::sendViaExternalSmtp($toEmail, $subject, $body, null, '');
+        }
+
+        return self::sendViaStreamersiteRelay([
+            'type'     => 'otp',
+            'to_email' => $toEmail,
+            'username' => $username,
+            'otp_code' => $otpCode,
         ]);
     }
 
@@ -124,7 +146,7 @@ final class SmtpMailer
         $enc       = Settings::get('smtp_encryption', 'tls');
         $user      = trim(Settings::get('smtp_user'));
         $pass      = Settings::get('smtp_pass');
-        $fromName  = trim(Settings::get('smtp_from_name', 'Twitch Stream Dashboard')) ?: 'Twitch Stream Dashboard';
+        $fromName  = trim(Settings::get('smtp_from_name', 'Stream Dashboard')) ?: 'Stream Dashboard';
         $fromEmail = trim(Settings::get('smtp_from_email'));
 
         if ($fromEmail === '' || !filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
@@ -165,7 +187,6 @@ final class SmtpMailer
                 $ehloRes = self::command($socket, "EHLO {$ehloHost}", [250]);
             }
 
-            // AUTH PLAIN bevorzugt, Fallback auf AUTH LOGIN
             if (stripos($ehloRes, 'PLAIN') !== false) {
                 $authToken = base64_encode("\0" . $user . "\0" . $pass);
                 try {

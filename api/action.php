@@ -99,10 +99,6 @@ switch ($action) {
         $fbRes = SmtpMailer::sendFeedback($senderName, $senderEmail, $message);
         json_response($fbRes, $fbRes['ok'] ? 200 : 500);
 
-    case 'register_eventsub':
-        $reg = TwitchApi::registerEventSubWebhooks();
-        json_response($reg, $reg['ok'] ? 200 : 400);
-
     default:
         json_response(['ok' => false, 'message' => 'Unbekannte Aktion.'], 400);
 }

@@ -71,8 +71,8 @@ Layout::renderNavbar('panels', $user);
                     <?php if (empty($pData['items'])): ?>
                         <li class="panel-empty">Noch keine Einträge in diesem Stream</li>
                     <?php else: ?>
-                        <?php foreach ($pData['items'] as $idx => $item): ?>
-                            <li class="event-item<?= $idx === 0 ? ' is-latest' : '' ?>">
+                        <?php foreach ($pData['items'] as $item): ?>
+                            <li class="event-item">
                                 <div class="event-main">
                                     <strong class="event-user"><?= e($item['username']) ?></strong>
                                     <?php if ($key === 'raid'): ?>

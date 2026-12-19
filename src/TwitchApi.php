@@ -23,7 +23,7 @@ final class TwitchApi
     {
         return self::isConfigured()
             && Settings::get('twitch_broadcaster_id') !== ''
-            && (Settings::get('twitch_user_token') !== '' || Settings::get('twitch_eventsub_status') === 'active');
+            && Settings::get('twitch_eventsub_status') === 'active';
     }
 
     public static function getWebhookSecret(): string
@@ -136,12 +136,6 @@ final class TwitchApi
         ];
     }
 
-    /**
-     * Ermittelt den exakten Verbindungs- & Live-Status für die Navigationsleiste:
-     *  - 'connecting' ("Verbindet"): Keine Twitch-Daten hinterlegt oder noch nicht verbunden
-     *  - 'online'     ("Online"):    Mit Twitch verbunden UND Stream ist gerade live
-     *  - 'offline'    ("Offline"):   Mit Twitch verbunden UND Stream ist offline
-     */
     public static function getStreamStatus(bool $forceRefresh = false): array
     {
         if (!self::isConnected()) {
@@ -172,7 +166,6 @@ final class TwitchApi
             'Authorization: Bearer ' . $tokenRes['access_token'],
         ]);
 
-        // Bei abgelaufenem Token einmalig frisch holen
         if ($res['status'] === 401) {
             $tokenRes = self::getAppAccessToken(true);
             if ($tokenRes['ok']) {
@@ -206,10 +199,6 @@ final class TwitchApi
         ];
     }
 
-    /**
-     * Registriert alle EventSub-Webhooks für die 7 Panels + Stream Online/Offline.
-     * Hype Train nutzt Version 2 (Twitch hat Version 1 abgeschaltet).
-     */
     public static function registerEventSubWebhooks(): array
     {
         $tokenRes = self::getAppAccessToken(true);
@@ -296,7 +285,7 @@ final class TwitchApi
             return [
                 'ok'      => true,
                 'message' => sprintf(
-                    'Twitch EventSub bereit für %s: %d neu registriert, %d bereits aktiv.',
+                    'Twitch EventSub ist für %s aktiv (%d neu registriert, %d bereits aktiv).',
                     $userRes['display_name'],
                     $created,
                     $existing
@@ -307,7 +296,7 @@ final class TwitchApi
         return [
             'ok'      => false,
             'message' => sprintf(
-                '%d neu, %d aktiv. Fehler bei: %s (Tipp: Zuerst einmal auf "Mit Twitch autorisieren" klicken.)',
+                '%d neu, %d aktiv. Fehler bei: %s',
                 $created,
                 $existing,
                 implode('; ', array_slice($errors, 0, 3))

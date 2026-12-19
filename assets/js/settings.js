@@ -32,8 +32,8 @@
         const selected = document.querySelector('input[name="report_mode"]:checked');
         const val = selected ? selected.value : 'streamersite';
 
-        if (streamersiteInfoWrap) streamersiteInfoWrap.hidden = val !== 'streamersite';
-        if (externalSmtpWrap) externalSmtpWrap.hidden = val !== 'external';
+        if (streamersiteInfoWrap) streamersiteInfoWrap.hidden = (val !== 'streamersite');
+        if (externalSmtpWrap) externalSmtpWrap.hidden = (val !== 'external');
 
         document.querySelectorAll('.mode-option').forEach(function (lbl) {
             const inp = lbl.querySelector('input[type="radio"]');
@@ -59,23 +59,6 @@
             } finally {
                 sendTestEmailBtn.disabled = false;
                 sendTestEmailBtn.textContent = orig;
-            }
-        });
-    }
-
-    // EventSub-Webhooks manuell prüfen / registrieren
-    const regBtn = document.getElementById('registerEventSubBtn');
-    if (regBtn && window.TSD_APP) {
-        regBtn.addEventListener('click', async function () {
-            const orig = regBtn.textContent;
-            regBtn.disabled = true;
-            regBtn.textContent = 'Prüfe EventSub...';
-            try {
-                const res = await window.TSD_APP.postAction({ action: 'register_eventsub' });
-                window.TSD_APP.showToast(res.message || 'Abgeschlossen.', res.ok ? 'success' : 'error');
-            } finally {
-                regBtn.disabled = false;
-                regBtn.textContent = orig;
             }
         });
     }

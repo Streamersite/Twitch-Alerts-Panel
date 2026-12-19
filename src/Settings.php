@@ -72,11 +72,6 @@ final class Settings
             && self::get('smtp_pass') !== '';
     }
 
-    /**
-     * Ermittelt den aktiven Mail-Anbieter für Streamberichte:
-     * Nur wenn "external" gewählt UND vollständig konfiguriert ist, wird der eigene Mailserver genutzt.
-     * In allen anderen Fällen greift automatisch der streamersite.de Mailserver.
-     */
     public static function resolveMailProvider(): string
     {
         $mode = self::get('report_mode', 'streamersite');

@@ -24,7 +24,6 @@ if ($customPath !== '') {
     exit;
 }
 
-// Eigenständiges, urheberrechtsfreies Standard-Logo (Live-Signalwellen & Dashboard-Indikator)
 header('Content-Type: image/svg+xml; charset=utf-8');
 header('Cache-Control: public, max-age=86400');
 echo <<<'SVG'

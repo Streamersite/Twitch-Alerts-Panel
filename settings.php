@@ -8,6 +8,7 @@ start_app_session();
 
 $flashSuccess = $_SESSION['flash_success'] ?? '';
 $flashError   = $_SESSION['flash_error'] ?? '';
+$forcePasswordChange = !empty($_SESSION['force_password_change']);
 unset($_SESSION['flash_success'], $_SESSION['flash_error']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -24,7 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             (string) ($_POST['username'] ?? ''),
             (string) ($_POST['email'] ?? ''),
             (string) ($_POST['new_password'] ?? ''),
-            (string) ($_POST['current_password'] ?? '')
+            (string) ($_POST['current_password'] ?? ''),
+            $forcePasswordChange
         );
         if ($res['ok']) {
             $_SESSION['flash_success'] = $res['message'];
@@ -35,6 +37,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($section === 'twitch') {
+        $oldClientId = Settings::get('twitch_client_id');
+        $oldUsername = Settings::get('twitch_username');
+
         $clientId = trim((string) ($_POST['twitch_client_id'] ?? ''));
         $clientSecret = trim((string) ($_POST['twitch_client_secret'] ?? ''));
         $twitchUser = ltrim(trim((string) ($_POST['twitch_username'] ?? '')), '@');
@@ -43,6 +48,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         Settings::set('twitch_username', $twitchUser);
         if ($clientSecret !== '') {
             Settings::set('twitch_client_secret', $clientSecret);
+        }
+
+        // Wenn Twitch-Daten geändert wurden, Verbindung zurücksetzen, damit neu autorisiert werden kann
+        if ($clientId !== $oldClientId || strtolower($twitchUser) !== strtolower($oldUsername) || $clientSecret !== '') {
+            Settings::set('twitch_eventsub_status', '');
         }
 
         if (TwitchApi::isConfigured()) {
@@ -119,19 +129,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_to('/settings');
         }
 
-        // Ordner uploads/ automatisch anlegen bzw. Schreibrechte prüfen
         if (!is_dir(UPLOADS_DIR)) {
             @mkdir(UPLOADS_DIR, 0775, true);
         }
         if (!is_dir(UPLOADS_DIR)) {
-            $_SESSION['flash_error'] = 'Der Ordner uploads/ existiert nicht und konnte nicht automatisch erstellt werden. Bitte lege ihn in Plesk an und gib ihm Schreibrechte (CHMOD 775).';
+            $_SESSION['flash_error'] = 'Der Ordner uploads/ existiert nicht und konnte nicht erstellt werden. Bitte lege ihn in Plesk an (CHMOD 775).';
             redirect_to('/settings');
         }
         if (!is_writable(UPLOADS_DIR)) {
             @chmod(UPLOADS_DIR, 0775);
         }
         if (!is_writable(UPLOADS_DIR)) {
-            $_SESSION['flash_error'] = 'Der Ordner uploads/ hat keine Schreibrechte für PHP. Bitte setze in Plesk für uploads/ CHMOD 775 (oder PHP-FPM aktivieren).';
+            $_SESSION['flash_error'] = 'Der Ordner uploads/ hat keine Schreibrechte für PHP. Bitte setze in Plesk für uploads/ CHMOD 775.';
             redirect_to('/settings');
         }
 
@@ -149,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $saved = @copy($file['tmp_name'], $target);
         }
         if (!$saved) {
-            $_SESSION['flash_error'] = 'Logo konnte nicht in uploads/ geschrieben werden. Bitte prüfe Besitzer & Schreibrechte von uploads/ in Plesk.';
+            $_SESSION['flash_error'] = 'Logo konnte nicht in uploads/ gespeichert werden. Bitte prüfe Schreibrechte von uploads/ in Plesk.';
             redirect_to('/settings');
         }
         @chmod($target, 0644);
@@ -183,9 +192,9 @@ $hasCustomLogo = !empty($s['custom_logo_file']) && is_file(UPLOADS_DIR . '/' . b
 $oauthRedirectUrl = app_full_url('/twitch-auth');
 $oauthState = bin2hex(random_bytes(16));
 $_SESSION['twitch_oauth_state'] = $oauthState;
+$isTwitchConnected = TwitchApi::isConnected();
 $authorizeUrl = TwitchApi::isConfigured() ? TwitchApi::buildAuthorizeUrl($oauthState) : '';
 
-// Nur noch "streamersite" (Per E-Mail) oder "external" (Eigener Mailserver)
 $reportMode = ($s['report_mode'] ?? 'streamersite') === 'external' ? 'external' : 'streamersite';
 
 Layout::renderHead('Benutzerkonto | Stream Dashboard', $theme, $logoVer);
@@ -229,13 +238,17 @@ Layout::renderNavbar('settings', $user);
 
                 <div class="form-grid-2">
                     <div class="form-group">
-                        <label for="cred_new_pw">Neues Passwort (optional)</label>
-                        <input type="password" id="cred_new_pw" name="new_password" minlength="8" autocomplete="new-password" placeholder="Leer lassen, um es beizubehalten">
+                        <label for="cred_new_pw">Neues Passwort <?= $forcePasswordChange ? '(jetzt neu festlegen)' : '(optional)' ?></label>
+                        <input type="password" id="cred_new_pw" name="new_password" minlength="8" autocomplete="new-password"
+                               placeholder="<?= $forcePasswordChange ? 'Neues Passwort (mind. 8 Zeichen) eingeben' : 'Leer lassen, um es beizubehalten' ?>"
+                               <?= $forcePasswordChange ? 'required autofocus' : '' ?>>
                     </div>
-                    <div class="form-group">
-                        <label for="cred_current_pw">Aktuelles Passwort</label>
-                        <input type="password" id="cred_current_pw" name="current_password" autocomplete="current-password" placeholder="Erforderlich bei E-Mail- oder Passwortänderung">
-                    </div>
+                    <?php if (!$forcePasswordChange): ?>
+                        <div class="form-group">
+                            <label for="cred_current_pw">Aktuelles Passwort</label>
+                            <input type="password" id="cred_current_pw" name="current_password" autocomplete="current-password" placeholder="Erforderlich bei E-Mail- oder Passwortänderung">
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <div class="form-actions">
@@ -286,9 +299,10 @@ Layout::renderNavbar('settings', $user);
 
                 <div class="form-actions form-actions-wrap">
                     <button type="submit" class="btn btn-primary">Twitch-Daten speichern</button>
-                    <?php if (TwitchApi::isConfigured()): ?>
+                    <?php if ($isTwitchConnected): ?>
+                        <span class="connected-pill">&#10003; Mit Twitch verbunden</span>
+                    <?php elseif (TwitchApi::isConfigured()): ?>
                         <a href="<?= e($authorizeUrl) ?>" class="btn btn-accent">Mit Twitch autorisieren &amp; EventSub aktivieren</a>
-                        <button type="button" id="registerEventSubBtn" class="btn btn-secondary">EventSub-Webhooks erneut prüfen</button>
                     <?php endif; ?>
                 </div>
             </form>

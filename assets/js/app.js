@@ -35,7 +35,6 @@
         }, 4200);
     }
 
-    // Status-Badge Helfer (Verbindet / Online / Offline)
     function updateStatusBadge(mode, label) {
         const badge = document.getElementById('statusBadge');
         const text = document.getElementById('statusText');
@@ -45,7 +44,6 @@
         text.textContent = label;
     }
 
-    // Lautstärke initialisieren (0 - 100)
     const volumeSlider = document.getElementById('volumeSlider');
     const soundBtn = document.getElementById('soundToggleBtn');
     const soundIcon = document.getElementById('soundIcon');
@@ -61,7 +59,6 @@
         }
     }
 
-    // Einheitlicher Standard-Hinweiston via Web Audio API mit anpassbarer Lautstärke
     let audioCtx = null;
     function playAlertChime() {
         if (soundBtn && soundBtn.dataset.enabled !== '1') return;
@@ -105,7 +102,6 @@
         });
     }
 
-    // Dark- / Light-Mode Toggle
     const themeBtn = document.getElementById('themeToggleBtn');
     const themeIcon = document.getElementById('themeIcon');
     if (themeBtn) {
@@ -119,7 +115,6 @@
         });
     }
 
-    // Ton-Toggle
     if (soundBtn) {
         soundBtn.addEventListener('click', function () {
             const nextEnabled = soundBtn.dataset.enabled !== '1';
@@ -133,7 +128,6 @@
         });
     }
 
-    // Testalarm-Button
     const testAlarmBtn = document.getElementById('testAlarmBtn');
     if (testAlarmBtn) {
         testAlarmBtn.addEventListener('click', async function () {
@@ -147,7 +141,6 @@
         });
     }
 
-    // Modals öffnen / schließen
     let feedbackCloseTimer = null;
 
     function openModal(id) {
@@ -183,7 +176,6 @@
         }
     });
 
-    // Popup: Streambericht erhalten (Download / E-Mail / Abbrechen)
     const openReportModalBtn = document.getElementById('openReportModalBtn');
     const modalReportDownloadBtn = document.getElementById('modalReportDownloadBtn');
     const modalReportEmailBtn = document.getElementById('modalReportEmailBtn');
@@ -223,7 +215,6 @@
         });
     }
 
-    // Popup: Feedback senden
     const openFeedbackModalBtn = document.getElementById('openFeedbackModalBtn');
     const feedbackMessageInput = document.getElementById('feedbackMessage');
     const feedbackFormWrap = document.getElementById('feedbackFormWrap');
@@ -289,7 +280,6 @@
         });
     }
 
-    // Neuer Stream (Reset)
     const resetBtn = document.getElementById('resetStreamBtn');
     const confirmResetBtn = document.getElementById('confirmResetBtn');
     if (resetBtn) {

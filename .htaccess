@@ -27,6 +27,7 @@ DirectoryIndex index.php
     RewriteRule ^favicon/?$ logo.php?type=favicon [L,QSA]
     RewriteRule ^logo/?$ logo.php [L,QSA]
     RewriteRule ^twitch-auth/?$ twitch_auth.php [L,QSA]
+    RewriteRule ^forgot-password/?$ forgot_password.php [L,QSA]
     RewriteRule ^api/sse/?$ api/sse.php [L,QSA]
     RewriteRule ^api/action/?$ api/action.php [L,QSA]
 

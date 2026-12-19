@@ -31,11 +31,9 @@
         return det;
     }
 
-    function buildItemLi(item, isLatest) {
+    function buildItemLi(item, highlightDuringAlert) {
         const li = document.createElement('li');
-        li.className = 'event-item'
-            + (isLatest ? ' is-latest' : '')
-            + (item.is_test ? ' is-test' : '');
+        li.className = 'event-item' + (highlightDuringAlert ? ' is-alert-highlight' : '');
         const detail = formatDetail(item);
         li.innerHTML =
             '<div class="event-main">' +
@@ -46,7 +44,7 @@
         return li;
     }
 
-    // Visueller Alert: genau 5 Sekunden
+    // Visueller Alert & helle Blink-Markierung des neusten Eintrags: exakt 5 Sekunden
     function trigger5SecondAlarm(panelType) {
         const card = document.querySelector('[data-panel="' + panelType + '"]');
         if (!card) return;
@@ -56,6 +54,9 @@
         }
         alarmTimers[panelType] = setTimeout(function () {
             card.classList.remove('alarm-active');
+            card.querySelectorAll('.event-item.is-alert-highlight').forEach(function (el) {
+                el.classList.remove('is-alert-highlight');
+            });
             delete alarmTimers[panelType];
         }, 5000);
 
@@ -87,8 +88,8 @@
                 emptyLi.textContent = 'Noch keine Einträge in diesem Stream';
                 listEl.appendChild(emptyLi);
             } else {
-                p.items.slice(0, maxVisible).forEach(function (item, idx) {
-                    listEl.appendChild(buildItemLi(item, idx === 0));
+                p.items.slice(0, maxVisible).forEach(function (item) {
+                    listEl.appendChild(buildItemLi(item, false));
                 });
             }
         });
@@ -125,9 +126,8 @@
             const empty = listEl.querySelector('.panel-empty');
             if (empty) empty.remove();
 
-            // Bisherigen "neuesten" Eintrag entmarkieren, neuen Eintrag farblich hervorheben
-            listEl.querySelectorAll('.event-item.is-latest').forEach(function (oldEl) {
-                oldEl.classList.remove('is-latest');
+            listEl.querySelectorAll('.event-item.is-alert-highlight').forEach(function (oldEl) {
+                oldEl.classList.remove('is-alert-highlight');
             });
 
             listEl.prepend(buildItemLi(ev, true));

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 final class Auth
 {
+    public const OTP_LIFETIME_SECONDS = 600; // 10 Minuten
+
     public static function user(): ?array
     {
         start_app_session();
@@ -26,7 +28,11 @@ final class Auth
         return $user;
     }
 
-    public static function attemptLogin(string $identifier, string $password): bool
+    /**
+     * Prüft reguläres Passwort ODER gültiges 1x-Passwort (10 Minuten gültig, einmalig nutzbar).
+     * Rückgabe: ['ok' => bool, 'via_otp' => bool]
+     */
+    public static function attemptLogin(string $identifier, string $password): array
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare(
@@ -34,13 +40,101 @@ final class Auth
         );
         $stmt->execute([':id' => trim($identifier), ':mail' => trim($identifier)]);
         $user = $stmt->fetch();
-        if (!$user || !password_verify($password, (string) $user['password_hash'])) {
-            return false;
+        if (!$user) {
+            return ['ok' => false, 'via_otp' => false];
         }
-        start_app_session();
-        session_regenerate_id(true);
-        $_SESSION['user_id'] = (int) $user['id'];
-        return true;
+
+        // 1. Reguläres Passwort prüfen
+        if (password_verify($password, (string) $user['password_hash'])) {
+            start_app_session();
+            session_regenerate_id(true);
+            $_SESSION['user_id'] = (int) $user['id'];
+            unset($_SESSION['force_password_change']);
+            return ['ok' => true, 'via_otp' => false];
+        }
+
+        // 2. Einmal-Passwort (10 Minuten gültig) prüfen
+        $otpHash    = Settings::get('pw_reset_hash');
+        $otpExpires = (int) Settings::get('pw_reset_expires', '0');
+        $otpUserId  = (int) Settings::get('pw_reset_user_id', '0');
+
+        if ($otpHash !== '' && $otpExpires > 0 && time() <= $otpExpires && $otpUserId === (int) $user['id']) {
+            $normalizedInput = strtoupper(trim($password));
+            if (password_verify($normalizedInput, $otpHash) || password_verify(trim($password), $otpHash)) {
+                // Einmal-Passwort sofort entwerten (echtes 1x-Passwort)
+                Settings::setMany([
+                    'pw_reset_hash'    => '',
+                    'pw_reset_expires' => '0',
+                    'pw_reset_user_id' => '',
+                ]);
+
+                start_app_session();
+                session_regenerate_id(true);
+                $_SESSION['user_id'] = (int) $user['id'];
+                $_SESSION['force_password_change'] = true;
+                return ['ok' => true, 'via_otp' => true];
+            }
+        }
+
+        return ['ok' => false, 'via_otp' => false];
+    }
+
+    /**
+     * Erzeugt ein gut lesbares Einmal-Passwort (z. B. K7M9-P4R2-W8), speichert den Hash
+     * für exakt 10 Minuten und verschickt es an die hinterlegte E-Mail-Adresse.
+     */
+    public static function requestOneTimePassword(string $identifier): array
+    {
+        $identifier = trim($identifier);
+        if ($identifier === '') {
+            return ['ok' => false, 'message' => 'Bitte gib deinen Benutzernamen oder deine E-Mail-Adresse ein.'];
+        }
+
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare(
+            'SELECT id, username, email FROM users WHERE username = :id OR email = :mail LIMIT 1'
+        );
+        $stmt->execute([':id' => $identifier, ':mail' => $identifier]);
+        $user = $stmt->fetch();
+
+        if (!$user) {
+            return [
+                'ok'      => false,
+                'message' => 'Zu diesen Angaben wurde kein Benutzerkonto gefunden.',
+            ];
+        }
+
+        // Gut ablesbares 1x-Passwort ohne verwechselbare Zeichen (0/O, 1/I/L)
+        $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        $maxIdx = strlen($alphabet) - 1;
+        $chars = '';
+        for ($i = 0; $i < 10; $i++) {
+            $chars .= $alphabet[random_int(0, $maxIdx)];
+        }
+        $otpCode = substr($chars, 0, 4) . '-' . substr($chars, 4, 4) . '-' . substr($chars, 8, 2);
+
+        $expiresAt = time() + self::OTP_LIFETIME_SECONDS;
+        Settings::setMany([
+            'pw_reset_hash'    => password_hash($otpCode, PASSWORD_DEFAULT),
+            'pw_reset_expires' => (string) $expiresAt,
+            'pw_reset_user_id' => (string) $user['id'],
+        ]);
+
+        $mailRes = SmtpMailer::sendOneTimePassword((string) $user['email'], (string) $user['username'], $otpCode);
+        if (!$mailRes['ok']) {
+            // Bei Versandfehler Code wieder löschen
+            Settings::setMany([
+                'pw_reset_hash'    => '',
+                'pw_reset_expires' => '0',
+                'pw_reset_user_id' => '',
+            ]);
+            return $mailRes;
+        }
+
+        return [
+            'ok'      => true,
+            'message' => 'Ein Einmal-Passwort (10 Minuten gültig) wurde an deine hinterlegte E-Mail-Adresse gesendet.',
+        ];
     }
 
     public static function loginById(int $userId): void
@@ -74,7 +168,8 @@ final class Auth
         string $username,
         string $email,
         ?string $newPassword,
-        string $currentPassword
+        string $currentPassword,
+        bool $bypassCurrentPassword = false
     ): array {
         $username = trim($username);
         $email = trim($email);
@@ -97,7 +192,7 @@ final class Auth
         $wantsPasswordChange = ($newPassword !== null && $newPassword !== '');
         $wantsEmailChange = ($email !== $existing['email']);
 
-        if ($wantsPasswordChange || $wantsEmailChange) {
+        if (!$bypassCurrentPassword && ($wantsPasswordChange || $wantsEmailChange)) {
             if ($currentPassword === '' || !password_verify($currentPassword, (string) $existing['password_hash'])) {
                 return ['ok' => false, 'message' => 'Bitte bestätige die Änderung mit deinem aktuellen Passwort.'];
             }
@@ -117,6 +212,8 @@ final class Auth
                 ':p'  => password_hash($newPassword, PASSWORD_DEFAULT),
                 ':id' => $userId,
             ]);
+            start_app_session();
+            unset($_SESSION['force_password_change']);
         } else {
             $upd = $pdo->prepare('UPDATE users SET username = :u, email = :e WHERE id = :id');
             $upd->execute([

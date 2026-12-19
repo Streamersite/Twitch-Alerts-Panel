@@ -33,7 +33,6 @@ if ($lastId === 0 && !empty($_SERVER['HTTP_LAST_EVENT_ID'])) {
 }
 $knownResetCounter = (int) Settings::get('reset_counter', '0');
 
-// Echten Twitch-Status sofort beim Verbindungsaufbau senden
 $currentStatus = TwitchApi::getStreamStatus();
 $lastSentMode = $currentStatus['mode'];
 
@@ -52,7 +51,6 @@ while (!connection_aborted() && (time() - $startedAt) < $maxRuntime) {
         $freshSettings = Settings::all(true);
         $currentReset = (int) ($freshSettings['reset_counter'] ?? 0);
 
-        // Status alle 5 Sekunden abgleichen (nutzt 45s-Cache + sofortige Webhook-Updates)
         if ($tick % 5 === 0) {
             $st = TwitchApi::getStreamStatus();
             if ($st['mode'] !== $lastSentMode) {

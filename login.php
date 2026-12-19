@@ -11,6 +11,8 @@ if (Auth::user() !== null) {
 }
 
 $error = '';
+$info = $_SESSION['flash_login_info'] ?? '';
+unset($_SESSION['flash_login_info']);
 $identifier = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -21,11 +23,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $password = (string) ($_POST['password'] ?? '');
 
         if ($identifier === '' || $password === '') {
-            $error = 'Bitte gib Benutzername/E-Mail und Passwort ein.';
-        } elseif (Auth::attemptLogin($identifier, $password)) {
-            redirect_to('/');
+            $error = 'Bitte gib Benutzername/E-Mail und Passwort (oder Einmal-Passwort) ein.';
         } else {
-            $error = 'Zugangsdaten sind ungültig.';
+            $loginRes = Auth::attemptLogin($identifier, $password);
+            if ($loginRes['ok']) {
+                if ($loginRes['via_otp']) {
+                    $_SESSION['flash_success'] = 'Du hast dich erfolgreich mit deinem Einmal-Passwort angemeldet. Bitte vergib jetzt direkt ein neues Passwort.';
+                    redirect_to('/settings');
+                }
+                redirect_to('/');
+            } else {
+                $error = 'Zugangsdaten sind ungültig oder dein Einmal-Passwort ist abgelaufen.';
+            }
         }
     }
 }
@@ -44,6 +53,9 @@ Layout::renderHead('Login | ' . $twitchName, $theme, $logoVer);
             <p class="text-muted">Melde dich an, um dein Live-Dashboard zu öffnen.</p>
         </div>
 
+        <?php if ($info !== ''): ?>
+            <div class="alert alert-success"><?= e($info) ?></div>
+        <?php endif; ?>
         <?php if ($error !== ''): ?>
             <div class="alert alert-error"><?= e($error) ?></div>
         <?php endif; ?>
@@ -57,7 +69,10 @@ Layout::renderHead('Login | ' . $twitchName, $theme, $logoVer);
             </div>
 
             <div class="form-group">
-                <label for="password">Passwort</label>
+                <div class="label-row">
+                    <label for="password">Passwort oder Einmal-Passwort</label>
+                    <a href="<?= e(app_url('/forgot-password')) ?>" class="forgot-link">Passwort vergessen?</a>
+                </div>
                 <input type="password" id="password" name="password" autocomplete="current-password" required>
             </div>
 

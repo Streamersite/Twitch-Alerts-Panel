@@ -50,7 +50,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (empty($errors)) {
             try {
-                // Standard-Werte (127.0.0.1:3306, mit automatischem Fallback auf localhost)
                 $dbHost = '127.0.0.1';
                 $dbPort = 3306;
                 try {

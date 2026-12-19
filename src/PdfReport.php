@@ -185,7 +185,7 @@ final class PdfReport
         foreach ($this->pages as $idx => $stream) {
             $footer = sprintf(
                 "BT 0.5 0.5 0.55 rg /F1 8 Tf 40 26 Td (%s) Tj ET\n",
-                $this->encodePdfText('Twitch Stream Dashboard  |  Seite ' . ($idx + 1) . ' von ' . $totalPages)
+                $this->encodePdfText('Stream Dashboard  |  Seite ' . ($idx + 1) . ' von ' . $totalPages)
             );
             $fullStream = $stream . $footer;
             $contentId = $objId++;
