@@ -65,23 +65,29 @@ final class Settings
     }
 
     /**
-     * Prüft, ob der Streambericht per E-Mail versendet werden soll & ausreichend konfiguriert ist.
+     * Prüft, ob ein eigener SMTP-Mailserver vollständig eingetragen ist.
      */
-    public static function isEmailReportReady(): bool
+    public static function hasExternalSmtpConfigured(): bool
     {
-        if (self::get('report_mode', 'download') !== 'email') {
-            return false;
-        }
-        $method = self::get('mail_method', 'smtp');
-        if ($method === 'mail') {
-            return true;
-        }
-        return self::get('smtp_host') !== '' && self::get('smtp_user') !== '' && self::get('smtp_pass') !== '';
+        return trim(self::get('smtp_host')) !== ''
+            && trim(self::get('smtp_user')) !== ''
+            && self::get('smtp_pass') !== '';
     }
 
     /**
-     * Gibt die Version des Logos für Cache-Busting zurück.
+     * Ermittelt den aktiven Mail-Anbieter für Streamberichte:
+     * Nur wenn "external" gewählt UND vollständig konfiguriert ist, wird der eigene Mailserver genutzt.
+     * In allen anderen Fällen greift automatisch der streamersite.de Mailserver.
      */
+    public static function resolveMailProvider(): string
+    {
+        $mode = self::get('report_mode', 'download');
+        if ($mode === 'external' && self::hasExternalSmtpConfigured()) {
+            return 'external';
+        }
+        return 'streamersite';
+    }
+
     public static function logoVersion(): string
     {
         return self::get('logo_updated_at', '1');
