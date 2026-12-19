@@ -18,10 +18,9 @@
             },
             body: JSON.stringify(Object.assign({ csrf_token: csrfToken }, payload)),
         });
-        const data = await res.json().catch(function () {
+        return res.json().catch(function () {
             return { ok: false, message: 'Ungültige Serverantwort.' };
         });
-        return data;
     }
 
     function showToast(message, type) {
@@ -36,7 +35,7 @@
         }, 4200);
     }
 
-    // Einheitlicher Standard-Hinweiston via Web Audio API (keine externen Sounddateien nötig)
+    // Einheitlicher Standard-Hinweiston via Web Audio API
     let audioCtx = null;
     function playAlertChime() {
         const btn = document.getElementById('soundToggleBtn');
@@ -48,8 +47,7 @@
             if (audioCtx.state === 'suspended') audioCtx.resume();
 
             const now = audioCtx.currentTime;
-            const freqs = [587.33, 880.0]; // Klarer freundlicher Zweiklang (D5 -> A5)
-            freqs.forEach(function (freq, idx) {
+            [587.33, 880.0].forEach(function (freq, idx) {
                 const osc = audioCtx.createOscillator();
                 const gain = audioCtx.createGain();
                 osc.type = 'sine';
@@ -62,9 +60,7 @@
                 osc.start(now + idx * 0.14);
                 osc.stop(now + idx * 0.14 + 0.38);
             });
-        } catch (e) {
-            // Browser blockiert evtl. Audio vor der ersten Nutzerinteraktion
-        }
+        } catch (e) {}
     }
 
     // Dark- / Light-Mode Toggle
@@ -105,35 +101,16 @@
             testAlarmBtn.disabled = true;
             try {
                 const res = await postAction({ action: 'test_alarm' });
-                if (res.ok) {
-                    showToast(res.message || 'Testalarm ausgelöst.', 'success');
-                } else {
-                    showToast(res.message || 'Testalarm fehlgeschlagen.', 'error');
-                }
+                showToast(res.message || (res.ok ? 'Testalarm ausgelöst.' : 'Testalarm fehlgeschlagen.'), res.ok ? 'success' : 'error');
             } finally {
                 testAlarmBtn.disabled = false;
             }
         });
     }
 
-    // Streambericht senden (wenn Modus = email)
-    const reportBtn = document.getElementById('reportBtn');
-    if (reportBtn && reportBtn.dataset.mode === 'email') {
-        reportBtn.addEventListener('click', async function () {
-            const originalText = reportBtn.textContent;
-            reportBtn.disabled = true;
-            reportBtn.textContent = 'Wird gesendet...';
-            try {
-                const res = await postAction({ action: 'send_report' });
-                showToast(res.message || (res.ok ? 'Streambericht versendet!' : 'Versand fehlgeschlagen.'), res.ok ? 'success' : 'error');
-            } finally {
-                reportBtn.disabled = false;
-                reportBtn.textContent = originalText;
-            }
-        });
-    }
-
     // Modals öffnen / schließen
+    let feedbackCloseTimer = null;
+
     function openModal(id) {
         const el = document.getElementById(id);
         if (el) el.hidden = false;
@@ -142,6 +119,10 @@
     function closeModal(id) {
         const el = document.getElementById(id);
         if (el) el.hidden = true;
+        if (id === 'feedbackModal' && feedbackCloseTimer) {
+            clearTimeout(feedbackCloseTimer);
+            feedbackCloseTimer = null;
+        }
     }
 
     document.addEventListener('click', function (ev) {
@@ -151,17 +132,123 @@
             return;
         }
         if (ev.target.classList && ev.target.classList.contains('modal-backdrop')) {
-            ev.target.hidden = true;
+            closeModal(ev.target.id);
         }
     });
 
     document.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape') {
             document.querySelectorAll('.modal-backdrop:not([hidden])').forEach(function (m) {
-                m.hidden = true;
+                closeModal(m.id);
             });
         }
     });
+
+    // Popup: Streambericht erhalten (Download / E-Mail / Abbrechen)
+    const openReportModalBtn = document.getElementById('openReportModalBtn');
+    const modalReportDownloadBtn = document.getElementById('modalReportDownloadBtn');
+    const modalReportEmailBtn = document.getElementById('modalReportEmailBtn');
+
+    if (openReportModalBtn) {
+        openReportModalBtn.addEventListener('click', function () {
+            openModal('reportModal');
+        });
+    }
+
+    if (modalReportDownloadBtn) {
+        modalReportDownloadBtn.addEventListener('click', function () {
+            setTimeout(function () {
+                closeModal('reportModal');
+            }, 250);
+        });
+    }
+
+    if (modalReportEmailBtn) {
+        modalReportEmailBtn.addEventListener('click', async function () {
+            const orig = modalReportEmailBtn.textContent;
+            modalReportEmailBtn.disabled = true;
+            modalReportEmailBtn.textContent = 'Wird gesendet...';
+            try {
+                const res = await postAction({ action: 'send_report' });
+                showToast(
+                    res.message || (res.ok ? 'Streambericht per E-Mail versendet!' : 'Versand fehlgeschlagen.'),
+                    res.ok ? 'success' : 'error'
+                );
+                if (res.ok) {
+                    closeModal('reportModal');
+                }
+            } finally {
+                modalReportEmailBtn.disabled = false;
+                modalReportEmailBtn.textContent = orig;
+            }
+        });
+    }
+
+    // Popup: Feedback senden (Textfeld + Senden + "Danke für dein Feedback!" + Auto-Close nach 3s + Abbrechen)
+    const openFeedbackModalBtn = document.getElementById('openFeedbackModalBtn');
+    const feedbackMessageInput = document.getElementById('feedbackMessage');
+    const feedbackFormWrap = document.getElementById('feedbackFormWrap');
+    const feedbackSuccessBox = document.getElementById('feedbackSuccessBox');
+    const feedbackModalFooter = document.getElementById('feedbackModalFooter');
+    const sendFeedbackBtn = document.getElementById('sendFeedbackBtn');
+
+    function resetFeedbackModalState() {
+        if (feedbackCloseTimer) {
+            clearTimeout(feedbackCloseTimer);
+            feedbackCloseTimer = null;
+        }
+        if (feedbackFormWrap) feedbackFormWrap.hidden = false;
+        if (feedbackSuccessBox) feedbackSuccessBox.hidden = true;
+        if (feedbackModalFooter) feedbackModalFooter.hidden = false;
+        if (sendFeedbackBtn) {
+            sendFeedbackBtn.disabled = false;
+            sendFeedbackBtn.textContent = 'Senden';
+        }
+    }
+
+    if (openFeedbackModalBtn) {
+        openFeedbackModalBtn.addEventListener('click', function () {
+            resetFeedbackModalState();
+            openModal('feedbackModal');
+            if (feedbackMessageInput) feedbackMessageInput.focus();
+        });
+    }
+
+    if (sendFeedbackBtn) {
+        sendFeedbackBtn.addEventListener('click', async function () {
+            const text = feedbackMessageInput ? feedbackMessageInput.value.trim() : '';
+            if (text.length < 3) {
+                showToast('Bitte gib mindestens 3 Zeichen als Feedback ein.', 'error');
+                if (feedbackMessageInput) feedbackMessageInput.focus();
+                return;
+            }
+
+            sendFeedbackBtn.disabled = true;
+            sendFeedbackBtn.textContent = 'Wird gesendet...';
+            try {
+                const res = await postAction({ action: 'send_feedback', message: text });
+                if (res.ok) {
+                    if (feedbackMessageInput) feedbackMessageInput.value = '';
+                    if (feedbackFormWrap) feedbackFormWrap.hidden = true;
+                    if (feedbackModalFooter) feedbackModalFooter.hidden = true;
+                    if (feedbackSuccessBox) feedbackSuccessBox.hidden = false;
+
+                    feedbackCloseTimer = setTimeout(function () {
+                        closeModal('feedbackModal');
+                        resetFeedbackModalState();
+                    }, 3000);
+                } else {
+                    showToast(res.message || 'Feedback konnte nicht gesendet werden.', 'error');
+                    sendFeedbackBtn.disabled = false;
+                    sendFeedbackBtn.textContent = 'Senden';
+                }
+            } catch (e) {
+                showToast('Verbindungsfehler beim Senden des Feedbacks.', 'error');
+                sendFeedbackBtn.disabled = false;
+                sendFeedbackBtn.textContent = 'Senden';
+            }
+        });
+    }
 
     // Neuer Stream (Reset)
     const resetBtn = document.getElementById('resetStreamBtn');
@@ -191,7 +278,6 @@
         });
     }
 
-    // Export für dashboard.js & settings.js
     window.TSD_APP = {
         apiUrl: apiUrl,
         postAction: postAction,
