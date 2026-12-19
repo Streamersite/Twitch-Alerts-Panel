@@ -32,16 +32,20 @@
         });
     });
 
-    // Toggle zwischen PDF-Download und E-Mail-Versand
+    // 3 Optionen: a) Download, b) Per E-Mail (streamersite.de), c) Eigener Mailserver
     const modeRadios = document.querySelectorAll('input[name="report_mode"]');
-    const emailConfigWrap = document.getElementById('emailConfigWrap');
+    const streamersiteInfoWrap = document.getElementById('streamersiteInfoWrap');
+    const externalSmtpWrap = document.getElementById('externalSmtpWrap');
     const sendTestEmailBtn = document.getElementById('sendTestEmailBtn');
 
     function syncEmailModeUi() {
         const selected = document.querySelector('input[name="report_mode"]:checked');
-        const isEmail = selected && selected.value === 'email';
-        if (emailConfigWrap) emailConfigWrap.hidden = !isEmail;
-        if (sendTestEmailBtn) sendTestEmailBtn.hidden = !isEmail;
+        const val = selected ? selected.value : 'download';
+
+        if (streamersiteInfoWrap) streamersiteInfoWrap.hidden = val !== 'streamersite';
+        if (externalSmtpWrap) externalSmtpWrap.hidden = val !== 'external';
+        if (sendTestEmailBtn) sendTestEmailBtn.hidden = (val !== 'streamersite' && val !== 'external');
+
         document.querySelectorAll('.mode-option').forEach(function (lbl) {
             const inp = lbl.querySelector('input[type="radio"]');
             lbl.classList.toggle('selected', Boolean(inp && inp.checked));
@@ -52,17 +56,6 @@
         radio.addEventListener('change', syncEmailModeUi);
     });
     syncEmailModeUi();
-
-    // Toggle zwischen SMTP und Server-Standard (PHP mail())
-    const mailMethodSelect = document.getElementById('mail_method');
-    const smtpFieldsWrap = document.getElementById('smtpFieldsWrap');
-    if (mailMethodSelect && smtpFieldsWrap) {
-        const syncMailMethod = function () {
-            smtpFieldsWrap.hidden = mailMethodSelect.value !== 'smtp';
-        };
-        mailMethodSelect.addEventListener('change', syncMailMethod);
-        syncMailMethod();
-    }
 
     // Test-E-Mail senden
     if (sendTestEmailBtn && window.TSD_APP) {
