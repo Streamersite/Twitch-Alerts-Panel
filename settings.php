@@ -45,7 +45,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Settings::set('twitch_client_secret', $clientSecret);
         }
 
-        // Optional direkt Broadcaster-ID auflösen, falls alle Angaben vorhanden
         if (TwitchApi::isConfigured()) {
             $tokenRes = TwitchApi::getAppAccessToken();
             if ($tokenRes['ok']) {
@@ -65,15 +64,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($section === 'email') {
-        $reportMode = ($_POST['report_mode'] ?? 'download') === 'email' ? 'email' : 'download';
-        $mailMethod = ($_POST['mail_method'] ?? 'smtp') === 'mail' ? 'mail' : 'smtp';
-        $smtpEnc    = in_array($_POST['smtp_encryption'] ?? 'tls', ['tls', 'ssl', 'none'], true)
+        $allowedModes = ['download', 'streamersite', 'external'];
+        $reportMode = in_array($_POST['report_mode'] ?? 'download', $allowedModes, true)
+            ? (string) $_POST['report_mode']
+            : 'download';
+
+        $smtpEnc = in_array($_POST['smtp_encryption'] ?? 'tls', ['tls', 'ssl', 'none'], true)
             ? (string) $_POST['smtp_encryption']
             : 'tls';
 
         Settings::setMany([
             'report_mode'     => $reportMode,
-            'mail_method'     => $mailMethod,
             'smtp_host'       => trim((string) ($_POST['smtp_host'] ?? '')),
             'smtp_port'       => (string) max(1, (int) ($_POST['smtp_port'] ?? 587)),
             'smtp_encryption' => $smtpEnc,
@@ -87,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             Settings::set('smtp_pass', $smtpPass);
         }
 
-        $_SESSION['flash_success'] = 'E-Mail- & Berichtseinstellungen wurden gespeichert.';
+        $_SESSION['flash_success'] = 'PDF- & E-Mail-Versandeinstellungen wurden gespeichert.';
         redirect_to('/settings');
     }
 
@@ -122,7 +123,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_to('/settings');
         }
 
-        // Altes Logo entfernen
         $oldFile = Settings::get('custom_logo_file');
         if ($oldFile !== '' && is_file(UPLOADS_DIR . '/' . basename($oldFile))) {
             @unlink(UPLOADS_DIR . '/' . basename($oldFile));
@@ -169,6 +169,11 @@ $oauthState = bin2hex(random_bytes(16));
 $_SESSION['twitch_oauth_state'] = $oauthState;
 $authorizeUrl = TwitchApi::isConfigured() ? TwitchApi::buildAuthorizeUrl($oauthState) : '';
 
+$reportMode = $s['report_mode'] ?? 'download';
+if ($reportMode === 'email') {
+    $reportMode = 'external';
+}
+
 Layout::renderHead('Benutzerkonto | Twitch Stream Dashboard', $theme, $logoVer);
 Layout::renderNavbar('settings', $user);
 ?>
@@ -204,7 +209,7 @@ Layout::renderNavbar('settings', $user);
                     <div class="form-group">
                         <label for="cred_email">E-Mail-Adresse</label>
                         <input type="email" id="cred_email" name="email" value="<?= e($user['email']) ?>" required>
-                        <small class="form-hint">Diese Adresse wird automatisch als Empfänger für deinen Streambericht verwendet.</small>
+                        <small class="form-hint">Diese Adresse wird automatisch als Empfänger für deinen Streambericht und als Antwortadresse bei Feedback verwendet.</small>
                     </div>
                 </div>
 
@@ -282,75 +287,78 @@ Layout::renderNavbar('settings', $user);
             </form>
         </section>
 
-        <!-- 3. E-Mail-Versandadressendaten -->
+        <!-- 3. PDF-Streambericht & E-Mail-Versand (Reihenfolge: a) Download, b) Per E-Mail, c) Eigener Mailserver) -->
         <section class="settings-card">
             <div class="settings-card-header">
-                <h2>3. E-Mail-Versanddaten (Streambericht)</h2>
+                <h2>3. PDF-Streambericht &amp; E-Mail-Versand</h2>
             </div>
 
             <form method="post" action="<?= e(app_url('/settings')) ?>" class="stack-form" id="emailSettingsForm">
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="section" value="email">
 
-                <?php $reportMode = $s['report_mode'] ?? 'download'; ?>
-                <div class="mode-toggle-group" role="radiogroup" aria-label="Art des Streamberichts">
+                <div class="mode-toggle-group mode-toggle-group-3" role="radiogroup" aria-label="Versandart für den PDF-Streambericht">
                     <label class="mode-option <?= $reportMode === 'download' ? 'selected' : '' ?>">
                         <input type="radio" name="report_mode" value="download" <?= $reportMode === 'download' ? 'checked' : '' ?>>
                         <span>
-                            <strong>Als PDF downloaden</strong>
-                            <small>Kein E-Mail-Postfach nötig – der Button oben lädt das PDF direkt herunter.</small>
+                            <strong>a) Download</strong>
+                            <small>Direkter PDF-Download im Browser.</small>
                         </span>
                     </label>
-                    <label class="mode-option <?= $reportMode === 'email' ? 'selected' : '' ?>">
-                        <input type="radio" name="report_mode" value="email" <?= $reportMode === 'email' ? 'checked' : '' ?>>
+
+                    <label class="mode-option <?= $reportMode === 'streamersite' ? 'selected' : '' ?>">
+                        <input type="radio" name="report_mode" value="streamersite" <?= $reportMode === 'streamersite' ? 'checked' : '' ?>>
                         <span>
-                            <strong>Per E-Mail verschicken</strong>
-                            <small>Sendet das PDF an <strong><?= e($user['email']) ?></strong>.</small>
+                            <strong>b) Per E-Mail</strong>
+                            <small>Absender: <strong>notification@streamersite.de</strong></small>
+                        </span>
+                    </label>
+
+                    <label class="mode-option <?= $reportMode === 'external' ? 'selected' : '' ?>">
+                        <input type="radio" name="report_mode" value="external" <?= $reportMode === 'external' ? 'checked' : '' ?>>
+                        <span>
+                            <strong>c) Eigener Mailserver</strong>
+                            <small>Versand über deinen eigenen SMTP-Server an <strong><?= e($user['email']) ?></strong>.</small>
                         </span>
                     </label>
                 </div>
 
-                <div id="emailConfigWrap" class="collapsible-box" <?= $reportMode === 'email' ? '' : 'hidden' ?>>
-                    <?php $mailMethod = $s['mail_method'] ?? 'smtp'; ?>
-                    <div class="form-group">
-                        <label for="mail_method">Versandmethode</label>
-                        <select id="mail_method" name="mail_method">
-                            <option value="smtp" <?= $mailMethod === 'smtp' ? 'selected' : '' ?>>SMTP-Postfach (Empfohlen – auch Gmail, GMX, Web.de möglich)</option>
-                            <option value="mail" <?= $mailMethod === 'mail' ? 'selected' : '' ?>>Server-Standard (PHP mail() – ohne eigene Zugangsdaten)</option>
-                        </select>
+                <!-- Nur bei Option b) sichtbar -->
+                <div id="streamersiteInfoWrap" class="info-box" <?= $reportMode === 'streamersite' ? '' : 'hidden' ?>>
+                    <span>Der Streambericht wird an <strong><?= e($user['email']) ?></strong> gesendet. Absender ist <strong>notification@streamersite.de</strong>.</span>
+                </div>
+
+                <!-- Nur bei Option c) sichtbar -->
+                <div id="externalSmtpWrap" class="collapsible-box" <?= $reportMode === 'external' ? '' : 'hidden' ?>>
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label for="smtp_host">SMTP-Server (Host)</label>
+                            <input type="text" id="smtp_host" name="smtp_host" value="<?= e($s['smtp_host'] ?? '') ?>" placeholder="z. B. smtp.gmail.com oder mail.gmx.net">
+                        </div>
+                        <div class="form-group">
+                            <label for="smtp_port">Port</label>
+                            <input type="number" id="smtp_port" name="smtp_port" value="<?= e($s['smtp_port'] ?? '587') ?>" placeholder="587">
+                        </div>
+                        <div class="form-group">
+                            <label for="smtp_encryption">Verschlüsselung</label>
+                            <?php $enc = $s['smtp_encryption'] ?? 'tls'; ?>
+                            <select id="smtp_encryption" name="smtp_encryption">
+                                <option value="tls" <?= $enc === 'tls' ? 'selected' : '' ?>>STARTTLS (Port 587)</option>
+                                <option value="ssl" <?= $enc === 'ssl' ? 'selected' : '' ?>>SSL / TLS (Port 465)</option>
+                                <option value="none" <?= $enc === 'none' ? 'selected' : '' ?>>Keine</option>
+                            </select>
+                        </div>
                     </div>
 
-                    <div id="smtpFieldsWrap" <?= $mailMethod === 'smtp' ? '' : 'hidden' ?>>
-                        <div class="form-grid-3">
-                            <div class="form-group">
-                                <label for="smtp_host">SMTP-Server (Host)</label>
-                                <input type="text" id="smtp_host" name="smtp_host" value="<?= e($s['smtp_host'] ?? '') ?>" placeholder="z. B. smtp.gmail.com oder mail.gmx.net">
-                            </div>
-                            <div class="form-group">
-                                <label for="smtp_port">Port</label>
-                                <input type="number" id="smtp_port" name="smtp_port" value="<?= e($s['smtp_port'] ?? '587') ?>" placeholder="587">
-                            </div>
-                            <div class="form-group">
-                                <label for="smtp_encryption">Verschlüsselung</label>
-                                <?php $enc = $s['smtp_encryption'] ?? 'tls'; ?>
-                                <select id="smtp_encryption" name="smtp_encryption">
-                                    <option value="tls" <?= $enc === 'tls' ? 'selected' : '' ?>>STARTTLS (Port 587)</option>
-                                    <option value="ssl" <?= $enc === 'ssl' ? 'selected' : '' ?>>SSL / TLS (Port 465)</option>
-                                    <option value="none" <?= $enc === 'none' ? 'selected' : '' ?>>Keine</option>
-                                </select>
-                            </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label for="smtp_user">SMTP-Benutzername / E-Mail</label>
+                            <input type="text" id="smtp_user" name="smtp_user" value="<?= e($s['smtp_user'] ?? '') ?>" placeholder="dein.postfach@anbieter.de">
                         </div>
-
-                        <div class="form-grid-2">
-                            <div class="form-group">
-                                <label for="smtp_user">SMTP-Benutzername / E-Mail</label>
-                                <input type="text" id="smtp_user" name="smtp_user" value="<?= e($s['smtp_user'] ?? '') ?>" placeholder="dein.postfach@anbieter.de">
-                            </div>
-                            <div class="form-group">
-                                <label for="smtp_pass">SMTP-Passwort / App-Passwort</label>
-                                <input type="password" id="smtp_pass" name="smtp_pass"
-                                       placeholder="<?= !empty($s['smtp_pass']) ? '•••••••••••• (verschlüsselt gespeichert)' : 'Passwort eingeben' ?>">
-                            </div>
+                        <div class="form-group">
+                            <label for="smtp_pass">SMTP-Passwort / App-Passwort</label>
+                            <input type="password" id="smtp_pass" name="smtp_pass"
+                                   placeholder="<?= !empty($s['smtp_pass']) ? '•••••••••••• (verschlüsselt gespeichert)' : 'Passwort eingeben' ?>">
                         </div>
                     </div>
 
@@ -368,7 +376,7 @@ Layout::renderNavbar('settings', $user);
 
                 <div class="form-actions form-actions-wrap">
                     <button type="submit" class="btn btn-primary">Versand-Einstellungen speichern</button>
-                    <button type="button" id="sendTestEmailBtn" class="btn btn-secondary" <?= $reportMode === 'email' ? '' : 'hidden' ?>>
+                    <button type="button" id="sendTestEmailBtn" class="btn btn-secondary" <?= ($reportMode === 'streamersite' || $reportMode === 'external') ? '' : 'hidden' ?>>
                         Test-E-Mail an <?= e($user['email']) ?> senden
                     </button>
                 </div>
@@ -446,7 +454,7 @@ Layout::renderNavbar('settings', $user);
                 </li>
                 <li>
                     <strong>Neue Anwendung registrieren:</strong><br>
-                    Klicke auf <em>„Anwendung registrieren“</em> (Register Your Application) und vergib einen beliebigen Namen, z. B. <code>Mein Stream Dashboard</code>.
+                    Klicke auf <em>„Anwendung registrieren“</em> und vergib einen weltweit eindeutigen Namen, z. B. <code>DeinKanalDashboard2026</code>.
                 </li>
                 <li>
                     <strong>OAuth-Weiterleitungs-URL eintragen:</strong><br>
@@ -459,7 +467,7 @@ Layout::renderNavbar('settings', $user);
                 </li>
                 <li>
                     <strong>Client-ID &amp; Client-Secret kopieren:</strong><br>
-                    Öffne die erstellte App über <em>„Verwalten“</em> (Manage). Kopiere die angezeigte <strong>Client-ID</strong> und klicke auf <em>„Neues Geheimnis“</em> (New Secret), um dein <strong>Client-Secret</strong> zu erzeugen.
+                    Öffne die erstellte App über <em>„Verwalten“</em>. Kopiere die angezeigte <strong>Client-ID</strong> und klicke auf <em>„Neues Geheimnis“</em>, um dein <strong>Client-Secret</strong> zu erzeugen.
                 </li>
                 <li>
                     <strong>Hier eintragen &amp; autorisieren:</strong><br>
